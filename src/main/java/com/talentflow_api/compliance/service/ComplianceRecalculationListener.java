@@ -50,4 +50,14 @@ public class ComplianceRecalculationListener {
         tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         tx.executeWithoutResult(status -> engine.recompute("TRAINING"));
     }
+
+    /** A committed mandatory assignment (single or bulk) recalculates compliance in its own transaction. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onMandatoryAssignments(
+            com.talentflow_api.assignments.service.AssignmentService.MandatoryAssignmentsChangedEvent event) {
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        tx.executeWithoutResult(status -> engine.recompute("TRAINING"));
+    }
 }
