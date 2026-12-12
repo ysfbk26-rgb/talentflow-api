@@ -67,6 +67,9 @@ public final class CellValues {
         LocalDateTime dateTime = tryDateTime(value);
         if (dateTime == null) {
             LocalDate date = date(record, column);
+            if (date == null) {
+                return null;
+            }
             return date.atStartOfDay().toInstant(ZoneOffset.UTC);
         }
         return dateTime.toInstant(ZoneOffset.UTC);

@@ -1,7 +1,10 @@
 package com.talentflow_api.compliance.service;
 
 import com.talentflow_api.config.service.BusinessParameterService;
+import com.talentflow_api.imports.domain.ImportSourceType;
 import com.talentflow_api.imports.service.ImportCompletedEvent;
+import java.util.EnumSet;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -14,6 +17,18 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class ComplianceRecalculationListener {
 
     private static final Logger log = LoggerFactory.getLogger(ComplianceRecalculationListener.class);
+
+    /** Imports that change employees, evidence, courses, mappings, assignments or certifications. */
+    private static final Set<ImportSourceType> COMPLIANCE_SOURCES = EnumSet.of(
+            ImportSourceType.HR_REGISTER,
+            ImportSourceType.IFCAM_ACTIVITY,
+            ImportSourceType.LINKEDIN,
+            ImportSourceType.PLURALSIGHT,
+            ImportSourceType.SUPPLEMENTARY_ACTIVITY,
+            ImportSourceType.CERTIFICATIONS,
+            ImportSourceType.CATALOGUE,
+            ImportSourceType.ASSIGNMENTS,
+            ImportSourceType.PIFOR_MAPPING);
 
     private final ComplianceEngineService engine;
 
@@ -28,6 +43,13 @@ public class ComplianceRecalculationListener {
 
     @EventListener
     public void onImport(ImportCompletedEvent event) {
+        if (event.importedCount() == 0 || !COMPLIANCE_SOURCES.contains(event.sourceType())) {
+            log.debug(
+                    "Skipping compliance recompute after {} ({} rows imported)",
+                    event.sourceType(),
+                    event.importedCount());
+            return;
+        }
         try {
             engine.recompute(null);
         } catch (RuntimeException e) {

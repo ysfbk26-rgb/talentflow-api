@@ -132,6 +132,7 @@ public class ImportOrchestrationService {
     }
 
     ImportBatch process(UUID batchId, ImportSourceHandler handler, TabularData data) {
+        long started = System.nanoTime();
         ImportBatch batch = batchRepository
                 .findById(batchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Import batch", batchId));
@@ -179,12 +180,13 @@ public class ImportOrchestrationService {
         batch.setStatus(diagnostics == 0 ? ImportBatchStatus.COMPLETED : ImportBatchStatus.COMPLETED_WITH_DIAGNOSTICS);
         batch.setFinishedAt(Instant.now(clock));
         log.info(
-                "Import batch {} ({}) finished: {} rows, {} imported, {} diagnostics",
+                "Import batch {} ({}) finished: {} rows, {} imported, {} diagnostics in {} ms",
                 batchId,
                 batch.getSourceType(),
                 rows.size(),
                 imported,
-                diagnostics);
+                diagnostics,
+                (System.nanoTime() - started) / 1_000_000);
         return batchRepository.save(batch);
     }
 

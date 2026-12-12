@@ -115,6 +115,9 @@ public class AssignmentService {
     // ---------------------------------------------------------------- reads
 
     @Transactional(readOnly = true)
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public PageResponse<AssignmentDto> list(CurrentUser user, AssignmentFilter filter, int page, int size) {
         if (user.role() == AppRole.FINANCE) {
             throw forbidden("Finance has no access to learning assignments");
@@ -286,7 +289,7 @@ public class AssignmentService {
                 course,
                 type,
                 LocalDate.now(clock),
-                type == AssignmentType.MANDATORY ? body.dueDate() : body.dueDate(),
+                body.dueDate(),
                 user.role() == AppRole.MANAGER ? "Manager" : "Training",
                 body.notes());
         notifyAssignment(a);

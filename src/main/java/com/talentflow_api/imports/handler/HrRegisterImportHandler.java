@@ -10,20 +10,25 @@ import com.talentflow_api.imports.service.ImportSourceHandler;
 import com.talentflow_api.imports.service.RowOutcome;
 import com.talentflow_api.organization.domain.BusinessUnit;
 import com.talentflow_api.organization.domain.Employee;
+import com.talentflow_api.organization.domain.EmployeeMovement;
 import com.talentflow_api.organization.domain.EmployeeSecondaryBusinessUnit;
 import com.talentflow_api.organization.repository.EmployeeRepository;
 import com.talentflow_api.organization.repository.EmployeeSecondaryBusinessUnitRepository;
 import com.talentflow_api.organization.service.BusinessUnitResolver;
+import com.talentflow_api.organization.service.EmployeeIdentityIndex;
 import com.talentflow_api.organization.service.EmployeeIdentityResolver;
 import com.talentflow_api.organization.service.IdentityMatch;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
@@ -83,8 +88,11 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
                     null);
         }
 
-        Employee employee =
-                employeeRepository.findByPersonReference(personReference).orElseGet(() -> findByCurrentEmails(hr));
+        EmployeeIdentityIndex index = index(context);
+        Employee employee = index.findPerson(personReference);
+        if (employee == null) {
+            employee = index.firstMatched(hr.emails());
+        }
         boolean created = employee == null;
         if (created) {
             employee = new Employee();
@@ -99,7 +107,7 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
         List<String> buNames = BusinessUnitResolver.splitNames(hr.businessUnit());
         BusinessUnit primary = null;
         if (!buNames.isEmpty()) {
-            primary = businessUnitResolver.resolve(buNames.getFirst()).orElse(null);
+            primary = businessUnit(buNames.getFirst(), context).orElse(null);
             if (primary == null) {
                 warnings.add("Primary Business Unit '" + buNames.getFirst() + "' is not a supported BU");
             }
@@ -108,14 +116,15 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
 
         if (!created) {
             // Movements already processed once keep their effect over the pre-movement HR register.
-            movementService.overlayProcessed(employee);
+            movementService.overlayProcessed(employee, processedMovements(context));
             primary = employee.getPrimaryBusinessUnit();
         }
+        index.track(employee);
         boolean fieldsChanged = created
                 || !fingerprintBefore.equals(
                         com.talentflow_api.organization.service.MovementService.fingerprint(employee));
         Employee saved = fieldsChanged ? employeeRepository.save(employee) : employee;
-        boolean secondaryChanged = syncSecondaryUnits(saved, buNames, primary, warnings);
+        boolean secondaryChanged = syncSecondaryUnits(saved, created, buNames, primary, warnings, context);
 
         context.<List<PendingManager>>state(PENDING_MANAGERS, ArrayList::new)
                 .add(new PendingManager(record.rowNumber(), saved, saved.getManagerEmail()));
@@ -134,6 +143,7 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
     @Override
     public void complete(ImportContext context) {
         List<PendingManager> pending = context.state(PENDING_MANAGERS, ArrayList::new);
+        EmployeeIdentityIndex index = index(context);
         Map<String, Employee> byEmail = new HashMap<>();
         for (PendingManager item : pending) {
             Employee employee = item.employee();
@@ -148,8 +158,7 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
             Employee manager = null;
             if (item.managerEmail() != null) {
                 manager = byEmail.get(item.managerEmail());
-                if (manager == null
-                        && identityResolver.resolve(item.managerEmail()) instanceof IdentityMatch.Matched matched) {
+                if (manager == null && index.resolve(item.managerEmail()) instanceof IdentityMatch.Matched matched) {
                     manager = matched.employee();
                 }
                 if (manager == null) {
@@ -200,13 +209,30 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
         return false;
     }
 
-    private Employee findByCurrentEmails(HrEmployeeRecord hr) {
-        for (String email : hr.emails()) {
-            if (identityResolver.resolve(email) instanceof IdentityMatch.Matched matched) {
-                return matched.employee();
+    private EmployeeIdentityIndex index(ImportContext context) {
+        return context.state(EmployeeIdentityIndex.KEY, identityResolver::loadIndex);
+    }
+
+    private List<EmployeeMovement> processedMovements(ImportContext context) {
+        return context.state("hr.processedMovements", movementService::processedForOverlay);
+    }
+
+    private Map<UUID, List<EmployeeSecondaryBusinessUnit>> secondaries(ImportContext context) {
+        return context.state("hr.secondaries", () -> {
+            Map<UUID, List<EmployeeSecondaryBusinessUnit>> grouped = new HashMap<>();
+            for (EmployeeSecondaryBusinessUnit row : secondaryRepository.findAllWithBusinessUnit()) {
+                grouped.computeIfAbsent(row.getEmployee().getId(), ignored -> new ArrayList<>())
+                        .add(row);
             }
-        }
-        return null;
+            grouped.values()
+                    .forEach(rows -> rows.sort(Comparator.comparingInt(EmployeeSecondaryBusinessUnit::getSourceOrder)));
+            return grouped;
+        });
+    }
+
+    private Optional<BusinessUnit> businessUnit(String name, ImportContext context) {
+        Map<String, Optional<BusinessUnit>> cache = context.state("hr.businessUnits", HashMap::new);
+        return cache.computeIfAbsent(name, businessUnitResolver::resolve);
     }
 
     static void apply(
@@ -249,20 +275,24 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
     }
 
     private boolean syncSecondaryUnits(
-            Employee employee, List<String> buNames, BusinessUnit primary, List<String> warnings) {
+            Employee employee,
+            boolean created,
+            List<String> buNames,
+            BusinessUnit primary,
+            List<String> warnings,
+            ImportContext context) {
         Set<BusinessUnit> wanted = new LinkedHashSet<>();
         for (String name : buNames.subList(Math.min(1, buNames.size()), buNames.size())) {
-            businessUnitResolver
-                    .resolve(name)
+            businessUnit(name, context)
                     .ifPresentOrElse(
                             wanted::add, () -> warnings.add("Secondary Business Unit '" + name + "' is unknown"));
         }
         if (primary != null) {
             wanted.remove(primary);
         }
-        List<EmployeeSecondaryBusinessUnit> existing = employee.getId() == null
+        List<EmployeeSecondaryBusinessUnit> existing = created || employee.getId() == null
                 ? List.of()
-                : secondaryRepository.findByEmployeeIdOrderBySourceOrder(employee.getId());
+                : secondaries(context).getOrDefault(employee.getId(), List.of());
         List<BusinessUnit> existingUnits = existing.stream()
                 .map(EmployeeSecondaryBusinessUnit::getBusinessUnit)
                 .toList();

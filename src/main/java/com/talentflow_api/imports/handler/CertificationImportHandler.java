@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -72,7 +73,12 @@ public class CertificationImportHandler implements ImportSourceHandler {
         }
         CertificationValidationState state = state(record.require("ValidationState"));
         BigDecimal cost = CellValues.decimal(record, "CostEUR");
-        Certification existing = repository.findByCertificationCode(code).orElse(null);
+        Map<String, Certification> known = context.state("cert.byCode", () -> {
+            Map<String, Certification> map = new java.util.HashMap<>();
+            repository.findAllWithEmployee().forEach(item -> map.put(item.getCertificationCode(), item));
+            return map;
+        });
+        Certification existing = known.get(code);
         boolean created = existing == null;
         Certification x = created ? new Certification() : existing;
         if (created) {
@@ -106,6 +112,7 @@ public class CertificationImportHandler implements ImportSourceHandler {
             return RowOutcome.unchanged("Certification " + code);
         }
         repository.save(x);
+        known.put(code, x);
         return RowOutcome.imported((created ? "created " : "updated ") + code + " (" + state + ")");
     }
 

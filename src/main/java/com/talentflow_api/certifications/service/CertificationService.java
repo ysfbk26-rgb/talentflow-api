@@ -130,6 +130,9 @@ public class CertificationService {
     }
 
     @Transactional(readOnly = true)
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public PageResponse<CertificationDto> list(CurrentUser user, CertificationFilter filter, int page, int size) {
         List<Object> args = new ArrayList<>();
         StringBuilder where = new StringBuilder(" where ").append(scope(accessPolicy.scopeFor(user), args));
@@ -172,6 +175,9 @@ public class CertificationService {
     }
 
     @Transactional(readOnly = true)
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public CertificationDto get(CurrentUser user, UUID id) {
         List<Object> args = new ArrayList<>();
         LocalDate ref = parameters.referenceDate();

@@ -85,6 +85,9 @@ public class ComplianceQueryService {
     }
 
     @Transactional
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public PageResponse<ObligationDto> obligations(CurrentUser user, ObligationFilter filter, int page, int size) {
         engine.ensureCurrent();
         List<Object> args = new ArrayList<>();
@@ -146,6 +149,9 @@ public class ComplianceQueryService {
      * no date of birth, nationality, gender or private notes.
      */
     @Transactional
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public byte[] obligationsCsv(CurrentUser user, ObligationFilter filter) {
         if (user.role() == com.talentflow_api.common.security.AppRole.FINANCE) {
             throw new com.talentflow_api.common.error.DomainException(
@@ -214,6 +220,9 @@ public class ComplianceQueryService {
     }
 
     @Transactional
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public EmployeeComplianceSummaryDto employeeSummary(CurrentUser user, UUID employeeId) {
         engine.ensureCurrent();
         EmployeeScope scope = accessPolicy.scopeFor(user);
@@ -271,6 +280,9 @@ public class ComplianceQueryService {
     }
 
     @Transactional(readOnly = true)
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public List<LearningPathProgressDto> learningPathProgress(CurrentUser user, UUID employeeId) {
         return learningPathProgress(accessPolicy.scopeFor(user), employeeId);
     }

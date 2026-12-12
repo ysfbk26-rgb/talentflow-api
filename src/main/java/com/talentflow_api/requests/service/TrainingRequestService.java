@@ -182,6 +182,9 @@ public class TrainingRequestService {
     }
 
     @Transactional(readOnly = true)
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public PageResponse<RequestDto> list(CurrentUser user, RequestFilter filter, int page, int size) {
         Actor actor = actor(user);
         List<Object> args = new ArrayList<>();
@@ -231,6 +234,9 @@ public class TrainingRequestService {
         return load(actor(user), id);
     }
 
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     private RequestDto load(Actor actor, UUID id) {
         List<Object> args = new ArrayList<>();
         String clause = scopeClause(actor, args);

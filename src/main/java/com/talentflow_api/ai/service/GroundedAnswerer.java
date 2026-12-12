@@ -49,7 +49,8 @@ public class GroundedAnswerer {
 
     static final int MAX_FACTS = 120;
     private static final int MAX_SUMMARY = 3000;
-    private static final Pattern INLINE_ID = Pattern.compile("\\s*\\[(?:[FS]\\d+)(?:\\s*,\\s*[FS]\\d+)*]");
+    private static final Pattern INLINE_ID =
+            Pattern.compile("(?<!\\s)\\s*+\\[[FS]\\d++(?:\\s*+,\\s*+[FS]\\d++){0,500}+]");
     private static final Pattern NUMBER = Pattern.compile("(?<![\\w.])\\d+(?:[.,]\\d+)?");
 
     private final GroundedLlm llm;
@@ -211,9 +212,21 @@ public class GroundedAnswerer {
     private static String norm(String n) {
         String v = n.replace(',', '.');
         if (v.contains(".")) {
-            v = v.replaceAll("0+$", "").replaceAll("\\.$", "");
+            v = stripTrailingZerosAndDot(v);
         }
         return v;
+    }
+
+    /** Removes trailing zeros, then one trailing dot (linear scan; avoids a backtracking regex). */
+    private static String stripTrailingZerosAndDot(String value) {
+        int end = value.length();
+        while (end > 0 && value.charAt(end - 1) == '0') {
+            end--;
+        }
+        if (end > 0 && value.charAt(end - 1) == '.') {
+            end--;
+        }
+        return value.substring(0, end);
     }
 
     static String humanize(String intent) {

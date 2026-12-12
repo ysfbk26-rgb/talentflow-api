@@ -28,6 +28,14 @@ public class EmployeeIdentityResolver {
         this.aliasRepository = aliasRepository;
     }
 
+    /** One snapshot of every current email and alias, for an import that would otherwise resolve row by row. */
+    @Transactional(readOnly = true)
+    public EmployeeIdentityIndex loadIndex() {
+        EmployeeIdentityIndex index = new EmployeeIdentityIndex(employeeRepository.findAll());
+        aliasRepository.findAllWithEmployee().forEach(alias -> index.bind(alias.getEmail(), alias.getEmployee()));
+        return index;
+    }
+
     @Transactional(readOnly = true)
     public IdentityMatch resolve(String rawEmail) {
         Optional<String> normalized = Emails.normalize(rawEmail);

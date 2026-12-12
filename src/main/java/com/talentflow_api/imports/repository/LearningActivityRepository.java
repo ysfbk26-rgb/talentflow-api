@@ -2,10 +2,12 @@ package com.talentflow_api.imports.repository;
 
 import com.talentflow_api.imports.domain.ActivityOrigin;
 import com.talentflow_api.imports.domain.LearningActivity;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,6 +15,10 @@ import org.springframework.data.repository.query.Param;
 public interface LearningActivityRepository extends JpaRepository<LearningActivity, UUID> {
     Optional<LearningActivity> findByProviderIdAndActivityOriginAndSourceNaturalKey(
             UUID providerId, ActivityOrigin activityOrigin, String sourceNaturalKey);
+
+    /** One query for a whole provider extract, with the associations an import compares. */
+    @EntityGraph(attributePaths = {"employee", "course", "request"})
+    List<LearningActivity> findByProviderIdAndActivityOrigin(UUID providerId, ActivityOrigin activityOrigin);
 
     /**
      * One employee's activities, newest completion first. {@code status} is ALL, COMPLETED, IN_PROGRESS or NOT_STARTED

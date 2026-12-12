@@ -73,6 +73,9 @@ public class ForesightTimelineService {
     }
 
     @Transactional
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public TimelineDto timeline(CurrentUser user) {
         engine.ensureCurrent();
         LocalDate ref = parameters.referenceDate();

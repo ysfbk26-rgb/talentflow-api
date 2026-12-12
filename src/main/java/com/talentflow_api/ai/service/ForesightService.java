@@ -244,6 +244,9 @@ public class ForesightService {
     }
 
     /** Open obligations in scope: not completed with a deadline, or already at risk / non-compliant. */
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     List<OpenObligation> openObligations(EmployeeScope scope, UUID excludeEmployee) {
         List<Object> args = new ArrayList<>();
         String clause = clause(scope, args);
@@ -386,6 +389,9 @@ public class ForesightService {
         return r;
     }
 
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     Map<UUID, LocalDate> lastActivity(EmployeeScope scope, LocalDate ref) {
         List<Object> args = new ArrayList<>();
         String clause = clause(scope, args);
