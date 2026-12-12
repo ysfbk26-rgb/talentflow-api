@@ -1,5 +1,6 @@
 package com.talentflow_api.ai.service;
 
+import com.talentflow_api.ai.service.AiAssistantService.Citation;
 import com.talentflow_api.ai.service.SkillSignals.Course;
 import com.talentflow_api.ai.service.SkillSignals.Learning;
 import com.talentflow_api.ai.service.SkillSignals.Person;
@@ -103,6 +104,10 @@ public class CareerPathService {
             boolean canSend,
             List<String> assumptions,
             String method,
+            /** Who mapped the goal to a role: CLAUDE, KEYWORDS, or NONE (skills named in the goal). */
+            String goalMatchedBy,
+            /** How the story was written, for the "How I know" panel. */
+            GroundedAnswerer.Grounding storyGrounding,
             Instant calculatedAt) {}
 
     public record StartDto(
@@ -116,6 +121,7 @@ public class CareerPathService {
     public record SendResultDto(boolean sent, String message) {}
 
     private final SkillSignals signals;
+    private final CareerGoalReader goals;
     private final EmployeeAccessPolicy accessPolicy;
     private final BusinessParameterService parameters;
     private final NotificationService notifications;
@@ -125,6 +131,7 @@ public class CareerPathService {
 
     public CareerPathService(
             SkillSignals signals,
+            CareerGoalReader goals,
             EmployeeAccessPolicy accessPolicy,
             BusinessParameterService parameters,
             NotificationService notifications,
@@ -132,6 +139,7 @@ public class CareerPathService {
             JdbcTemplate jdbc,
             ObjectMapper mapper) {
         this.signals = signals;
+        this.goals = goals;
         this.accessPolicy = accessPolicy;
         this.parameters = parameters;
         this.notifications = notifications;
@@ -227,7 +235,8 @@ public class CareerPathService {
         Person person = target(scope, request.employeeId());
         boolean self = isSelf(scope, person);
 
-        Role role = SkillTaxonomy.roleFor(goal).orElse(null);
+        CareerGoalReader.Match match = goals.match(goal, ref);
+        Role role = match.role();
         Map<String, Double> blueprint = new LinkedHashMap<>();
         String targetLabel;
         if (role != null) {
@@ -467,6 +476,23 @@ public class CareerPathService {
             story.add(peers.sentence());
         }
 
+        CareerGoalReader.Story told = goals.story(
+                story,
+                storyFacts(
+                        person,
+                        self,
+                        targetLabel,
+                        readinessNow,
+                        readinessAfter,
+                        gapOrder,
+                        steps,
+                        cum,
+                        weeks,
+                        hpw,
+                        finish),
+                self,
+                ref);
+
         return new CareerPathDto(
                 person.id(),
                 person.fullName(),
@@ -476,7 +502,7 @@ public class CareerPathService {
                 role == null ? null : role.id(),
                 targetLabel,
                 headline,
-                story,
+                told.sentences(),
                 readinessNow,
                 readinessAfter,
                 skillDtos,
@@ -493,13 +519,68 @@ public class CareerPathService {
                                 + " professional certificates and deep dives 3 h.",
                         "Readiness compares trained hours per skill with the role blueprint (3 hours make a skill solid).",
                         "Weeks assume " + hpw + " learning hours a week from " + ref + "."),
-                "The goal is matched to a role blueprint (the skills the role needs and how much). Skills already trained"
-                        + " are read from finished courses. Each gap is filled with catalogue courses not finished yet,"
-                        + " foundations first.",
+                ("CLAUDE".equals(match.by())
+                                ? "Claude read the goal and picked the closest role blueprint from TalentFlow's list (the"
+                                        + " skills the role needs and how much)."
+                                : "The goal is matched to a role blueprint by keywords (the skills the role needs and how"
+                                        + " much).")
+                        + " Skills already trained are read from finished courses. Each gap is filled with catalogue"
+                        + " courses not finished yet, foundations first. Courses, hours and readiness are computed by"
+                        + " code; Claude only words the story.",
+                match.by(),
+                told.grounding(),
                 Instant.now());
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** The computed figures of the route, as facts for the story. */
+    static List<Citation> storyFacts(
+            Person person,
+            boolean self,
+            String targetLabel,
+            int readinessNow,
+            int readinessAfter,
+            List<String> gapOrder,
+            List<StepDto> steps,
+            double hours,
+            int weeks,
+            int hoursPerWeek,
+            LocalDate finish) {
+        List<Citation> c = new ArrayList<>();
+        c.add(new Citation(
+                "PERSON", null, "Who", self ? "the user themself" : "first name " + firstName(person.fullName())));
+        if (person.jobTitle() != null) {
+            c.add(new Citation("PERSON", null, "Current job", person.jobTitle()));
+        }
+        c.add(new Citation("ROUTE", null, "Target", targetLabel));
+        c.add(new Citation("ROUTE", null, "Readiness today", readinessNow + " percent"));
+        c.add(new Citation("ROUTE", null, "Readiness after the route", readinessAfter + " percent"));
+        if (!gapOrder.isEmpty()) {
+            c.add(new Citation(
+                    "ROUTE",
+                    null,
+                    "Biggest skill gaps, largest first",
+                    String.join(
+                            ", ",
+                            gapOrder.stream().limit(3).map(SkillTaxonomy::label).toList())));
+        }
+        List<StepDto> courses = steps.stream().filter(s -> s.courseId() != null).toList();
+        c.add(new Citation("ROUTE", null, "Courses in the route", Integer.toString(courses.size())));
+        c.add(new Citation("ROUTE", null, "Total learning time", hoursText(hours)));
+        c.add(new Citation("ROUTE", null, "Pace", hoursPerWeek + " hours a week"));
+        c.add(new Citation("ROUTE", null, "Duration", weeks + " week" + (weeks == 1 ? "" : "s")));
+        c.add(new Citation(
+                "ROUTE", null, "Done by", finish.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))));
+        for (StepDto s : courses.stream().limit(3).toList()) {
+            c.add(new Citation(
+                    "COURSE",
+                    s.courseId() == null ? null : s.courseId().toString(),
+                    "Step " + s.order() + " (" + s.phase() + ")",
+                    s.title() + ", " + providerLabel(s.provider()) + ", " + hoursText(s.hours())));
+        }
+        return c;
+    }
 
     private Person target(EmployeeScope scope, UUID employeeId) {
         UUID id = employeeId;
