@@ -1,120 +1,135 @@
-# KLX Learning Hub
+# KLX Learning Hub (TalentFlow) — Backend API
 
-Phase 1 is the backend technical foundation for the KLX Learning Hub: a modular Spring Boot service on Java 25 and PostgreSQL. Business behavior for the 17 functional areas (imports, compliance calculation, IFCAM synchronization, approvals, notifications, dashboards, and AI) is intentionally not implemented yet. The schema, security scaffolding, and module boundaries are in place so those phases can be added without reshaping the model.
+Backend service for **KLX Learning Hub (TalentFlow)**, an enterprise learning governance and compliance platform built with **Spring Boot 4.2**, **Java 25**, and **PostgreSQL 16**.
 
-## Layout
+It implements end-to-end training compliance (`PIFOR` & mandatory rules), multi-source HR/training data ingestion, employee movement processing (`M000`–`M008`), 28-column IFCAM directory synchronization & change reporting, sequential training request approvals, certification tracking, audit logging, and a grounded role-scoped AI assistant.
 
+---
+
+## Tech Stack
+
+- **Runtime & Framework:** Java 25, Spring Boot 4.2, Virtual Threads
+- **Database & Migrations:** PostgreSQL 16, Flyway (`V1`–`V7`), Hibernate (`ddl-auto=validate`)
+- **Security:** Stateless JWT authentication with explicit single-role sessions (`EMPLOYEE`, `MANAGER`, `TRAINING`, `FINANCE`) and token revocation
+- **API & Contracts:** REST (`/api/v1`), RFC 7807 Problem Details, OpenAPI / Swagger UI (`dev` & `test` profiles), Spring Boot Actuator (`/actuator/health`)
+- **Code Quality & Testing:** Spotless (Palantir Java Format), JUnit 5 + PostgreSQL integration suite (**70 tests**)
+- **Delivery:** Multi-stage Docker image (non-root `appuser`), GitHub Actions CI/CD, GHCR publishing, optional VPS SSH deploy (with Tailscale support)
+
+---
+
+## Modular Architecture
+
+```text
+src/main/java/com/talentflow_api/
+├── ai/               Grounded AI assistant (/api/v1/ai/ask) with role guardrails & interaction log
+├── assignments/      Mandatory & bulk course assignments, acceptance, and self-enrolment
+├── audit/            Persistent audit trail (/api/v1/audit/events) and domain event outbox
+├── auth/             JWT issuance, role selection, revocation, and dev demo user seeding
+├── catalogue/        Training catalogue CRUD, activation/deactivation, and search
+├── certifications/   Certification registry, expiry tracking, and renewal alerts
+├── common/           Shared exceptions, RFC 7807 handler, pagination, and utilities
+├── compliance/       PIFOR & obligation calculation engine, KPIs, business parameters, CSV export
+├── config/           Security, CORS, OpenAPI, and async/virtual-thread configuration
+├── ifcam/            IFCAM 28-column directory export, change report CSV, and M000–M008 movements
+├── imports/          Multi-source CSV/XLSX ingestion (10+ dataset types) with batch diagnostics
+├── notifications/    In-app notification feed, read state, and manager/training reminders
+├── organization/     Employees, organizational hierarchy, managers, and reminder dispatch
+└── requests/         Training requests, sequential manager/training/finance approval workflow
 ```
-.
-├── backend/                 Java 25 / Spring Boot service
-├── docker-compose.yml       Local PostgreSQL 16
-├── .env.example             Environment variable template
-├── ARCHITECTURE.md          Module boundaries and persistence rules
-└── frontend/                Reserved for the Angular client (not created in this phase)
-```
 
-## Stack
+### Flyway Migrations (`src/main/resources/db/migration/`)
 
-- Java 25
-- Spring Boot 4.2
-- PostgreSQL 16
-- Flyway
-- Hibernate with `ddl-auto=validate`
-- Stateless JWT (one selected role per token)
-- Virtual threads
-- RFC 7807 problem details
-- OpenAPI UI in dev and test
+| Version | File | Scope |
+| --- | --- | --- |
+| `V1` | `V1__baseline_schema.sql` | Core tables for auth, organization, catalogue, imports, and learning activities |
+| `V2` | `V2__indexes_and_business_checks.sql` | Performance indexes and relational integrity constraints |
+| `V3` | `V3__seed_reference_data.sql` | Roles, business parameters, and baseline reference data |
+| `V4` | `V4__compliance_engine.sql` | Obligations, PIFOR snapshots, KPI summaries, and compliance tracking |
+| `V5` | `V5__requests_certifications_notifications.sql` | Training requests, sequential approvals, certifications, and notifications |
+| `V6` | `V6__ifcam_movements_audit_ai.sql` | IFCAM sync runs, directory snapshots, movements, audit trail, and AI logs |
+| `V7` | `V7__assignments_reminders_catalogue_write.sql` | Assignments, bulk assignments, reminders, and catalogue write support |
 
-## Prerequisites
+---
 
-- JDK 25 (Temurin 25.0.5 was used to build this repository)
-- Docker, for the local database, or a PostgreSQL 16 instance reachable at `localhost:5432`
+## Core API Endpoints (`/api/v1`)
 
-## Run locally
+| Area | Key Endpoints |
+| --- | --- |
+| **Auth** | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
+| **Imports** | `POST /imports/{sourceType}`, `GET /imports/batches`, `GET /imports/batches/{id}` |
+| **Catalogue** | `GET/POST /catalogue/courses`, `PUT /catalogue/courses/{id}`, `POST /catalogue/courses/{id}/{activate,deactivate,enrol}` |
+| **Assignments** | `GET/POST /assignments`, `POST /assignments/bulk`, `POST /assignments/{id}/accept`, `POST /assignments/accept-all` |
+| **Compliance & KPIs** | `GET /compliance/obligations`, `GET /compliance/obligations/export.csv`, `GET /compliance/kpis`, `POST /compliance/recompute` |
+| **Employees** | `GET /employees`, `GET /employees/{id}`, `POST /employees/{id}/remind` |
+| **Requests & Approvals** | `GET/POST /requests`, `POST /requests/{id}/{approve,reject}` |
+| **Certifications** | `GET /certifications`, `GET /certifications/expiring` |
+| **IFCAM & Movements** | `GET/POST /ifcam/sync-runs`, `GET /ifcam/sync-runs/{id}/{directory.csv,change-report.csv}`, `GET/POST /movements` |
+| **Notifications & Audit** | `GET /notifications`, `GET /audit/events` |
+| **AI Assistant** | `POST /ai/ask` |
+| **Health** | `GET /actuator/health` |
+
+---
+
+## Demo Accounts (`dev` profile)
+
+Default password in `dev`: `ChangeMe-dev-only`. Login requires selecting a single active `role`:
+
+| Role | Email |
+| --- | --- |
+| `EMPLOYEE` | `adriana.esteves.00279@example.invalid` |
+| `MANAGER` | `adriana.ramos.01875@example.invalid` |
+| `TRAINING` | `pedro.almeida.luar.00030@example.invalid` |
+| `FINANCE` | `pedro.almeida.luar.00030@example.invalid` |
+
+---
+
+## Running Locally
+
+### Prerequisites
+- **JDK 25** (e.g., Eclipse Temurin 25)
+- **PostgreSQL 16** (local service or Docker)
+
+### Environment Variables
+
+See `.env.example` for the full template. Key variables:
+
+- `SPRING_PROFILES_ACTIVE` (`dev` locally, `prod` in production)
+- `DB_URL` (e.g. `jdbc:postgresql://localhost:5432/talentflow`)
+- `DB_USERNAME` / `DB_PASSWORD`
+- `JWT_SECRET` (required in `prod`, minimum 32 bytes)
+- `SERVER_PORT` (default `8080`)
+
+### Start the API
 
 ```bash
-docker compose up -d
-cp .env.example .env
-cd backend
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-The dev profile creates three local sessions. They are not production credentials. The password is `DEMO_PASSWORD` (default `ChangeMe-dev-only`). Each login selects exactly one role:
+- API base URL: `http://localhost:8080/api/v1`
+- Health check: `http://localhost:8080/actuator/health`
+- Swagger UI (`dev` profile): `http://localhost:8080/swagger-ui.html`
 
-| Email | Roles that can be selected |
-| --- | --- |
-| `adriana.esteves.00279@example.invalid` | `EMPLOYEE` |
-| `adriana.ramos.01875@example.invalid` | `MANAGER` |
-| `pedro.almeida.luar.00030@example.invalid` | `TRAINING` or `FINANCE`, in separate sessions |
+---
 
-```bash
-curl -s -X POST http://localhost:8080/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"pedro.almeida.luar.00030@example.invalid","password":"ChangeMe-dev-only","role":"TRAINING"}'
-```
-
-- API: `http://localhost:8080`
-- OpenAPI UI: `http://localhost:8080/swagger-ui.html`
-- Health: `http://localhost:8080/actuator/health`
-- Angular origin allowed by CORS: `http://localhost:4200`
-
-Production requires `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, and a `JWT_SECRET` of at least 32 bytes. The prod profile does not seed demo users and does not expose Swagger.
-
-## Tests
-
-The suite starts the Spring context against PostgreSQL, applies Flyway, and checks that Hibernate `ddl-auto=validate` accepts the migrated schema. It also checks reference data and the JWT role selection.
+## Code Quality & Tests
 
 ```bash
-cd backend
-./mvnw test
+# Check formatting (Spotless / Palantir Java Format)
+./mvnw -B spotless:check
+
+# Auto-format code
+./mvnw -B spotless:apply
+
+# Run full test suite against PostgreSQL 16
+./mvnw -B test
 ```
 
-Point the test profile at another database with `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. The default database is `learninghub_test` on `localhost:5432` with user `klx` / password `klx`.
+---
 
-## What this phase contains
+## Docker & CI/CD
 
-- 12 modules under `com.talentflow_api`: `common`, `config`, `auth`, `organization`, `catalogue`, `imports`, `compliance`, `requests`, `ifcam`, `certifications`, `audit`, `ai`
-- 44 tables, matching JPA entities and Spring Data repositories
-- Flyway `V1` (schema aligned with Hibernate), `V2` (email, reporting, and partial unique indexes plus business checks), `V3` (roles, section 3.4 parameters, IFCAM structures, PIFOR rules, approval sequence)
-- Security foundation: BCrypt, stateless JWT, `@EnableMethodSecurity`, and a current-user abstraction
-
-People, catalogue rows, provider activity, and the previous IFCAM directory are loaded by a later import phase. They are not seeded here.
-
-## Step 2 — Auth, demo accounts, data imports and read APIs
-
-### Demo accounts (dev profile only)
-`app.security.seed-demo-users=true` is set only in `application-dev.yml` (false in base/test/prod). On startup the
-seeder idempotently creates the FD demo sessions, all with the password from `DEMO_PASSWORD`
-(local default `ChangeMe-dev-only`). Each login selects exactly one role:
-
-| Role | Email |
-|------|-------|
-| EMPLOYEE | adriana.esteves.00279@example.invalid |
-| MANAGER | adriana.ramos.01875@example.invalid |
-| TRAINING / FINANCE | pedro.almeida.luar.00030@example.invalid |
-
-Accounts are linked to their HR employee (by email) automatically after the KLx360 register is imported.
-
-### Endpoints
-- `POST /api/v1/auth/login` `{email,password,role}` → token, `expiresIn`, `expiresAt`, role, user profile
-- `GET /api/v1/auth/me` → id, email, selected role, assigned roles, linked employee
-- TRAINING only: `GET /api/v1/imports/source-types`, `POST /api/v1/imports/upload` (multipart `file`, `sourceType`,
-  optional `periodLabel`), `GET /api/v1/imports/batches`, `GET /api/v1/imports/batches/{id}`,
-  `GET /api/v1/imports/batches/{id}/diagnostics?severity=&disposition=&code=`
-- `GET /api/v1/employees` (`search,email,businessUnitId,status`), `GET /api/v1/employees/{id}`,
-  `GET /api/v1/business-units` — TRAINING/FINANCE see all, MANAGER self + direct reports, EMPLOYEE self
-- `GET /api/v1/catalogue/courses` (`search,provider,category,active,paid`), `GET /api/v1/catalogue/courses/{id}`,
-  `GET /api/v1/catalogue/learning-paths`
-
-### Recommended import order
-`HR_REGISTER` (KLx360 xlsx) → `CONTRACT_HISTORY` → `CATALOGUE` → `LEARNING_PATHS` → `LEARNING_PATH_ASSIGNMENTS` →
-`PLATFORM_ACCESS` → `IFCAM_ACTIVITY` → `LINKEDIN` → `PLURALSIGHT` → `SUPPLEMENTARY_ACTIVITY`.
-
-Every upload creates an `import_batches` row and one `import_rows` entry per source row (disposition + diagnostic
-code). Employees are matched by email only; re-importing the same file changes nothing (rows come back as
-`DUPLICATE_SKIPPED`). Unmatched provider rows (e.g. the 33 IFCAM orphan rows) are kept with `unresolved_email` and
-reported as `UNMATCHED_EMAIL`.
-
-### Real-dataset integration test (opt-in)
-Set `TALENTFLOW_DATASETS_DIR` to the `Participants/src` folder and run `.\mvnw.cmd test -Dtest=RealDatasetImportTest`
-(needs PostgreSQL); it imports every file twice and asserts zero duplicates.
+- **`Dockerfile`**: Two-stage Temurin 25 JDK → JRE build running as non-root `appuser` with `/actuator/health` healthcheck.
+- **`docker-compose.prod.yml` & `DEPLOY.md`**: Production deployment stack pulling published GHCR images alongside PostgreSQL 16.
+- **`.github/workflows/backend-ci.yml`**:
+  - Runs Spotless check + PostgreSQL 16 test suite on pushes and PRs to `main`, `master`, `dev`, and `develop`.
+  - On merge/push to `master`, builds and pushes `ghcr.io/<owner>/talentflow-api:latest` (and `:<sha>`) to GitHub Container Registry, and optionally connects via Tailscale + SSH to update the VPS when deployment secrets are configured.
