@@ -2,41 +2,25 @@
 #   docker compose -f docker-compose.prod.yml pull
 #   docker compose -f docker-compose.prod.yml up -d
 # Only the UI port is public; Nginx in the ui container proxies /api/ to the api container.
+# Database: the PostgreSQL 16 installed on the VPS host itself (the same one local dev uses), reached from the
+# api container through host.docker.internal. There is no Postgres container in this stack.
 name: talentflow
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-learninghub}
-      POSTGRES_USER: ${POSTGRES_USER:-klx}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes:
-      - talentflow_pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-klx} -d $${POSTGRES_DB:-learninghub}"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-    restart: unless-stopped
-    networks:
-      - backend
-
   api:
     image: ghcr.io/${GHCR_OWNER:?Set GHCR_OWNER in .env}/talentflow-api:${IMAGE_TAG:-latest}
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-learninghub}
-      DB_USERNAME: ${POSTGRES_USER:-klx}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DB_URL: jdbc:postgresql://${DB_HOST:-host.docker.internal}:${DB_PORT:-5432}/${DB_NAME:-talentflow}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 bytes) in .env}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-ChangeMe-dev-only}
       # Claude for the AI assistant. Empty key -> rule-based answers only.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_PROVIDER: ${AI_PROVIDER:-claude}
-    depends_on:
-      postgres:
-        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     networks:
       - backend
@@ -50,9 +34,6 @@ services:
     restart: unless-stopped
     networks:
       - backend
-
-volumes:
-  talentflow_pgdata:
 
 networks:
   backend:

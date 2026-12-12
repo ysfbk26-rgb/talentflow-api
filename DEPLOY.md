@@ -1,6 +1,6 @@
 # TalentFlow — Docker & CI/CD
 
-Stack: **Angular UI (Nginx)** → proxies `/api/` → **Spring Boot API** → **PostgreSQL 16**.
+Stack: **Angular UI (Nginx)** → proxies `/api/` → **Spring Boot API** → **PostgreSQL 16 installed on the VPS host** (reached via `host.docker.internal`).
 Images are built by GitHub Actions on every push to `master`, pushed to **GHCR**, and deployed to a **VPS over SSH** with `docker compose pull && up -d`.
 
 Layout expected at the project root (and on the VPS in `/opt/talentflow`):
@@ -37,7 +37,7 @@ curl -fsSL https://get.docker.com | sh
 sudo mkdir -p /opt/talentflow && sudo chown "$USER" /opt/talentflow
 # Copy docker-compose.prod.yml and .env (from .env.example) to /opt/talentflow
 cd /opt/talentflow
-nano .env      # set GHCR_OWNER, strong POSTGRES_PASSWORD, JWT_SECRET (>= 32 bytes: openssl rand -base64 48)
+nano .env      # set GHCR_OWNER, JWT_SECRET (>= 32 bytes: openssl rand -base64 48), and DB_* if the host DB differs from postgres/postgres@talentflow
 ```
 
 If the GHCR packages are **private** (default for new packages), log in once with a PAT that has `read:packages`:
