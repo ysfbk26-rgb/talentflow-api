@@ -66,7 +66,10 @@ class RealDatasetImportTest {
             System.out.println("SECOND " + second);
             assertThat(second.importedCount()).as("re-import of %s", file[1]).isZero();
         }
-        assertThat(count("employees")).isEqualTo(employees).isEqualTo(2360);
+        long movementJoiners = jdbc.queryForObject(
+                "select count(*) from employee_movements where scenario = 'NEW_JOINER' and processed_at is not null",
+                Long.class);
+        assertThat(count("employees")).isEqualTo(employees).isEqualTo(2360 + movementJoiners);
         assertThat(count("courses")).isEqualTo(courses).isEqualTo(385);
         assertThat(count("learning_activities")).isEqualTo(activities).isEqualTo(3870 + 603 + 67 + 190);
         assertThat(jdbc.queryForObject(

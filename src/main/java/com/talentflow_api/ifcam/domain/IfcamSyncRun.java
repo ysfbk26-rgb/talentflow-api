@@ -47,4 +47,28 @@ public class IfcamSyncRun extends AuditableEntity {
     private Instant startedAt;
 
     private Instant finishedAt;
+
+    @Column(nullable = false)
+    private int totalRows;
+
+    @Column(nullable = false)
+    private int addedCount;
+
+    @Column(nullable = false)
+    private int removedCount;
+
+    @Column(nullable = false)
+    private int modifiedCount;
+
+    @Column(nullable = false)
+    private int modifiedRecords;
+
+    @Column(nullable = false)
+    private int unchangedCount;
+
+    @Column(nullable = false)
+    private int exceptionCount;
+
+    @Column(length = 2000)
+    private String message;
 }

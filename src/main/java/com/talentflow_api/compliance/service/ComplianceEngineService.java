@@ -505,7 +505,7 @@ public class ComplianceEngineService {
                 && course.contentId().equals(a.contentId());
     }
 
-    static List<PiforRuleMatcher.Rule> loadRules(JdbcTemplate jdbc) {
+    public static List<PiforRuleMatcher.Rule> loadRules(JdbcTemplate jdbc) {
         return jdbc.query(
                 """
                 select r.priority, r.category, bu.canonical_name, r.role_regex, g.name,

@@ -134,4 +134,8 @@ public class Employee extends AuditableEntity {
 
     @Size(max = 500) @Column(length = 500)
     private String provenance;
+
+    /** Immutable IFCAM identity; assigned once from the previous directory, a movement or a generated NEW- id. */
+    @Size(max = 250) @Column(length = 250)
+    private String ifcamExternalId;
 }

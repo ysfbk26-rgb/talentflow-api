@@ -40,12 +40,16 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
     private final EmployeeSecondaryBusinessUnitRepository secondaryRepository;
     private final BusinessUnitResolver businessUnitResolver;
     private final EmployeeIdentityResolver identityResolver;
+    private final com.talentflow_api.organization.service.MovementService movementService;
 
     public HrRegisterImportHandler(
             EmployeeRepository employeeRepository,
             EmployeeSecondaryBusinessUnitRepository secondaryRepository,
             BusinessUnitResolver businessUnitResolver,
-            EmployeeIdentityResolver identityResolver) {
+            EmployeeIdentityResolver identityResolver,
+            @org.springframework.context.annotation.Lazy
+                    com.talentflow_api.organization.service.MovementService movementService) {
+        this.movementService = movementService;
         this.employeeRepository = employeeRepository;
         this.secondaryRepository = secondaryRepository;
         this.businessUnitResolver = businessUnitResolver;
@@ -86,6 +90,8 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
             employee = new Employee();
         }
 
+        String fingerprintBefore =
+                created ? null : com.talentflow_api.organization.service.MovementService.fingerprint(employee);
         ChangeTracker changes = new ChangeTracker();
         List<String> warnings = new ArrayList<>();
         apply(employee, hr, personReference, context.provenance(record.rowNumber()), changes);
@@ -100,13 +106,21 @@ public class HrRegisterImportHandler implements ImportSourceHandler {
         }
         changes.set(employee::getPrimaryBusinessUnit, employee::setPrimaryBusinessUnit, primary);
 
-        Employee saved = created || changes.changed() ? employeeRepository.save(employee) : employee;
+        if (!created) {
+            // Movements already processed once keep their effect over the pre-movement HR register.
+            movementService.overlayProcessed(employee);
+            primary = employee.getPrimaryBusinessUnit();
+        }
+        boolean fieldsChanged = created
+                || !fingerprintBefore.equals(
+                        com.talentflow_api.organization.service.MovementService.fingerprint(employee));
+        Employee saved = fieldsChanged ? employeeRepository.save(employee) : employee;
         boolean secondaryChanged = syncSecondaryUnits(saved, buNames, primary, warnings);
 
         context.<List<PendingManager>>state(PENDING_MANAGERS, ArrayList::new)
-                .add(new PendingManager(record.rowNumber(), saved, hr.managerEmail()));
+                .add(new PendingManager(record.rowNumber(), saved, saved.getManagerEmail()));
 
-        boolean dataChanged = created || changes.changed() || secondaryChanged;
+        boolean dataChanged = fieldsChanged || secondaryChanged;
         RowOutcome outcome = dataChanged
                 ? RowOutcome.imported((created ? "created " : "updated ") + personReference)
                 : RowOutcome.unchanged("Employee " + personReference);

@@ -59,4 +59,7 @@ public class EmployeeMovement extends AuditableEntity {
     private String provenance;
 
     private Instant processedAt;
+
+    @Size(max = 2000) @Column(length = 2000)
+    private String processMessage;
 }

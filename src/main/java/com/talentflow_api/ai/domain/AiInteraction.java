@@ -53,4 +53,10 @@ public class AiInteraction extends AuditableEntity {
 
     @Size(max = 500) @Column(length = 500)
     private String refusalReason;
+
+    @Size(max = 64) @Column(length = 64)
+    private String intent;
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    private String citations;
 }
