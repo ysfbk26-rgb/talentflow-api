@@ -72,11 +72,19 @@ public class GroundedAnswerer {
      * the checks; the caller then shows the rule-based answer.
      */
     public Result answer(String question, String role, String scope, LocalDate ref, List<Source> sources) {
+        return compose(systemPrompt(role, scope, ref), question, ref, sources);
+    }
+
+    /**
+     * Same pipeline with a caller's own system prompt (e.g. the spoken brief): numbered facts in, a cited answer out,
+     * checked the same way. Throws {@link LlmUnavailableException} when the model is off, fails, or the checks fail.
+     */
+    public Result compose(String systemPrompt, String question, LocalDate ref, List<Source> sources) {
         List<Fact> facts = facts(sources);
         if (facts.isEmpty()) {
             throw new LlmUnavailableException("No facts to ground an answer", null);
         }
-        Reply reply = llm.answer(systemPrompt(role, scope, ref), userMessage(question, facts));
+        Reply reply = llm.answer(systemPrompt, userMessage(question, facts));
         Result r = validate(question, ref, facts, reply);
         Grounding g = r.grounding();
         return new Result(

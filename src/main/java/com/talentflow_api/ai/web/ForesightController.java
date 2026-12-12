@@ -1,5 +1,7 @@
 package com.talentflow_api.ai.web;
 
+import com.talentflow_api.ai.service.BriefWriter;
+import com.talentflow_api.ai.service.BriefWriter.BriefDto;
 import com.talentflow_api.ai.service.ForesightService;
 import com.talentflow_api.ai.service.ForesightService.ActResultDto;
 import com.talentflow_api.ai.service.ForesightService.ForesightDto;
@@ -19,12 +21,17 @@ public class ForesightController {
 
     private final ForesightService foresight;
     private final ForesightTimelineService timeline;
+    private final BriefWriter briefs;
     private final CurrentUserProvider currentUserProvider;
 
     public ForesightController(
-            ForesightService foresight, ForesightTimelineService timeline, CurrentUserProvider currentUserProvider) {
+            ForesightService foresight,
+            ForesightTimelineService timeline,
+            BriefWriter briefs,
+            CurrentUserProvider currentUserProvider) {
         this.foresight = foresight;
         this.timeline = timeline;
+        this.briefs = briefs;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -37,6 +44,12 @@ public class ForesightController {
     @GetMapping("/timeline")
     TimelineDto timeline() {
         return timeline.timeline(currentUserProvider.require());
+    }
+
+    /** Spoken brief written by the language model from the foresight facts; rule-based sentences as fallback. */
+    @GetMapping("/brief")
+    BriefDto brief() {
+        return briefs.brief(currentUserProvider.require());
     }
 
     /** "Do it": reminds every employee in scope who is likely to miss, or has missed, a deadline. */
