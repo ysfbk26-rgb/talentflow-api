@@ -12,9 +12,7 @@ spring:
 
 app:
   security:
-    # Hackathon demo: DEMO_ACCOUNTS_ENABLED=true seeds the demo accounts and shows the login picker.
-    # Requires a non-default DEMO_PASSWORD; the seeder refuses the dev default in prod.
-    seed-demo-users: ${DEMO_ACCOUNTS_ENABLED:false}
+    seed-demo-users: false
 
 management:
   endpoint:

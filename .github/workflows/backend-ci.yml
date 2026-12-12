@@ -184,29 +184,22 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/talentflow' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          envs: GHCR_TOKEN,GHCR_USER,APP_DIR,ANTHROPIC_API_KEY,DEMO_PASSWORD
+          envs: GHCR_TOKEN,GHCR_USER,APP_DIR,ANTHROPIC_API_KEY
           script: |
             set -eu
             cd "$APP_DIR"
-            # Keep secrets in the server's .env (readable by the deploy user only).
-            # An empty GitHub secret leaves the value already in .env untouched.
+            # Keep the Claude API key in the server's .env (readable by the deploy user only).
+            # An empty secret leaves any key already in .env untouched.
             touch .env
-            set_env() {
-              grep -v "^$1=" .env > .env.tmp || true
-              printf '%s=%s\n' "$1" "$2" >> .env.tmp
+            if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+              grep -v '^ANTHROPIC_API_KEY=' .env > .env.tmp || true
+              printf 'ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY" >> .env.tmp
               mv .env.tmp .env
-            }
-            if [ -n "${ANTHROPIC_API_KEY:-}" ]; then set_env ANTHROPIC_API_KEY "$ANTHROPIC_API_KEY"; fi
-            # Hackathon demo: a DEMO_PASSWORD secret turns on the demo accounts and the login picker.
-            if [ -n "${DEMO_PASSWORD:-}" ]; then
-              set_env DEMO_PASSWORD "$DEMO_PASSWORD"
-              set_env DEMO_ACCOUNTS_ENABLED true
             fi
             chmod 600 .env
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
