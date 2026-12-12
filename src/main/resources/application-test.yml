@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/learninghub_test}
+    username: ${DB_USERNAME:klx}
+    password: ${DB_PASSWORD:klx}
+    hikari:
+      maximum-pool-size: 4
+      minimum-idle: 1
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.format_sql: false
+  flyway:
+    enabled: true
+
+app:
+  security:
+    seed-demo-users: false
+
+logging:
+  level:
+    root: WARN
+    com.talentflow_api: INFO
+    org.hibernate.SQL: WARN
