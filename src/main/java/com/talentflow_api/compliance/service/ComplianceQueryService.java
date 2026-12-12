@@ -87,8 +87,25 @@ public class ComplianceQueryService {
     @Transactional
     public PageResponse<ObligationDto> obligations(CurrentUser user, ObligationFilter filter, int page, int size) {
         engine.ensureCurrent();
-        EmployeeScope scope = accessPolicy.scopeFor(user);
         List<Object> args = new ArrayList<>();
+        StringBuilder where = obligationWhere(user, filter, args);
+        Long total = jdbc.queryForObject("select count(*) " + OBLIGATION_FROM + where, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(size);
+        pageArgs.add((long) page * size);
+        List<ObligationDto> content = jdbc.query(
+                OBLIGATION_SELECT + OBLIGATION_FROM + where
+                        + " order by case o.compliance_status when 'NON_COMPLIANT' then 0 when 'AT_RISK' then 1 else 2 end,"
+                        + " o.target_date nulls last, e.full_name, o.id limit ? offset ?",
+                (rs, i) -> obligation(rs),
+                pageArgs.toArray());
+        long totalElements = total == null ? 0 : total;
+        int totalPages = (int) ((totalElements + size - 1) / size);
+        return new PageResponse<>(content, page, size, totalElements, totalPages);
+    }
+
+    private StringBuilder obligationWhere(CurrentUser user, ObligationFilter filter, List<Object> args) {
+        EmployeeScope scope = accessPolicy.scopeFor(user);
         StringBuilder where = new StringBuilder(" where ").append(ComplianceScope.clause(scope, args));
         if (filter.complianceState() != null && STATES.contains(filter.complianceState())) {
             where.append(" and o.compliance_status = ?");
@@ -115,19 +132,85 @@ public class ComplianceQueryService {
                 args.add(like);
             }
         }
-        Long total = jdbc.queryForObject("select count(*) " + OBLIGATION_FROM + where, Long.class, args.toArray());
-        List<Object> pageArgs = new ArrayList<>(args);
-        pageArgs.add(size);
-        pageArgs.add((long) page * size);
-        List<ObligationDto> content = jdbc.query(
+        return where;
+    }
+
+    private static final String[] CSV_HEADER = {
+        "Employee ID", "Employee Name", "Work Email", "Business Unit", "Obligation Kind", "Sources", "Course Code",
+        "Course Title", "Provider", "Certification", "PIFOR Code", "Target Group", "Target Date", "Training Status",
+        "Compliance Status", "Progress %", "Completion Date", "Completed Late", "Reference Date"
+    };
+
+    /**
+     * AT14: role-scoped obligations export with the same filters as the list. Only work identity and learning data;
+     * no date of birth, nationality, gender or private notes.
+     */
+    @Transactional
+    public byte[] obligationsCsv(CurrentUser user, ObligationFilter filter) {
+        if (user.role() == com.talentflow_api.common.security.AppRole.FINANCE) {
+            throw new com.talentflow_api.common.error.DomainException(
+                    "not-allowed",
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Finance cannot export compliance obligations");
+        }
+        engine.ensureCurrent();
+        List<Object> args = new ArrayList<>();
+        StringBuilder where = obligationWhere(user, filter, args);
+        StringBuilder out = new StringBuilder("\uFEFF");
+        out.append(String.join(",", CSV_HEADER)).append("\r\n");
+        jdbc.query(
                 OBLIGATION_SELECT + OBLIGATION_FROM + where
-                        + " order by case o.compliance_status when 'NON_COMPLIANT' then 0 when 'AT_RISK' then 1 else 2 end,"
-                        + " o.target_date nulls last, e.full_name, o.id limit ? offset ?",
-                (rs, i) -> obligation(rs),
-                pageArgs.toArray());
-        long totalElements = total == null ? 0 : total;
-        int totalPages = (int) ((totalElements + size - 1) / size);
-        return new PageResponse<>(content, page, size, totalElements, totalPages);
+                        + " order by e.full_name, o.target_date nulls last, o.id limit 200000",
+                rs -> {
+                    ObligationDto o = obligation(rs);
+                    List<Object> cells = new ArrayList<>();
+                    cells.add(o.employee().id());
+                    cells.add(o.employee().fullName());
+                    cells.add(o.employee().email());
+                    cells.add(o.employee().businessUnitName());
+                    cells.add(o.kind());
+                    cells.add(String.join("|", o.sources()));
+                    cells.add(o.course() == null ? null : o.course().courseCode());
+                    cells.add(o.course() == null ? null : o.course().title());
+                    cells.add(o.course() == null ? null : o.course().provider());
+                    cells.add(
+                            o.certification() == null ? null : o.certification().name());
+                    cells.add(o.piforCode());
+                    cells.add(o.targetGroup());
+                    cells.add(o.targetDate());
+                    cells.add(o.trainingStatus());
+                    cells.add(o.complianceStatus());
+                    cells.add(
+                            o.progressPercent() == null
+                                    ? null
+                                    : o.progressPercent().toPlainString());
+                    cells.add(o.completionDate());
+                    cells.add(o.completedLate());
+                    cells.add(o.referenceDate());
+                    for (int i = 0; i < cells.size(); i++) {
+                        if (i > 0) {
+                            out.append(',');
+                        }
+                        out.append(csvCell(cells.get(i)));
+                    }
+                    out.append("\r\n");
+                },
+                args.toArray());
+        return out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    static String csvCell(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String s = value.toString();
+        if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) {
+            s = "'" + s;
+        }
+        if (s.contains(",") || s.contains("\"") || s.contains("\n") || s.contains("\r")) {
+            s = "\"" + s.replace("\"", "\"\"") + "\"";
+        }
+        return s;
     }
 
     @Transactional

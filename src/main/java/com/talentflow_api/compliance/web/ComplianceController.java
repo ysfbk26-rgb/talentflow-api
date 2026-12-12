@@ -55,6 +55,29 @@ public class ComplianceController {
                 pageable.getPageSize());
     }
 
+    @GetMapping("/obligations/export.csv")
+    @PreAuthorize("hasAnyRole('EMPLOYEE', 'MANAGER', 'TRAINING')")
+    org.springframework.http.ResponseEntity<byte[]> exportObligations(
+            @RequestParam(required = false) String complianceState,
+            @RequestParam(required = false) String source,
+            @RequestParam(required = false) UUID businessUnitId,
+            @RequestParam(required = false) UUID employeeId,
+            @RequestParam(required = false) String search) {
+        byte[] body = queries.obligationsCsv(
+                currentUserProvider.require(),
+                new ObligationFilter(complianceState, source, businessUnitId, employeeId, search));
+        return org.springframework.http.ResponseEntity.ok()
+                .header(
+                        org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename("compliance-obligations.csv")
+                                .build()
+                                .toString())
+                .contentType(
+                        new org.springframework.http.MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
+                .body(body);
+    }
+
     @GetMapping("/employees/{employeeId}/summary")
     EmployeeComplianceSummaryDto summary(@PathVariable UUID employeeId) {
         return queries.employeeSummary(currentUserProvider.require(), employeeId);
