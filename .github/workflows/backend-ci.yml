@@ -144,6 +144,27 @@ jobs:
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
 
+      - name: Check the VPS is reachable over Tailscale
+        if: steps.deploy_cfg.outputs.enabled == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || 22 }}
+        run: |
+          echo "== Tailscale status of this runner"
+          tailscale status || true
+          case "$VPS_HOST" in
+            100.*|*.ts.net) echo "VPS_HOST looks like a Tailscale address." ;;
+            *) echo "::warning::VPS_HOST does not look like a Tailscale address (100.x.y.z or *.ts.net). The public IP blocks SSH, so this will time out." ;;
+          esac
+          echo "== tailscale ping"
+          tailscale ping -c 3 "$VPS_HOST" || echo "::warning::tailscale ping failed: the server may be offline in the tailnet, or an ACL blocks this runner."
+          echo "== TCP port check"
+          if ! timeout 15 bash -c "</dev/tcp/$VPS_HOST/$VPS_PORT"; then
+            echo "::error::Cannot open TCP port $VPS_PORT on VPS_HOST. Check that VPS_HOST is the server's Tailscale IP, that the server shows Connected in the Tailscale admin console, that the tailnet ACL lets this CI device reach it, and that the server firewall allows SSH on the tailscale0 interface."
+            exit 1
+          fi
+          echo "SSH port is reachable."
+
       - name: Copy the production compose file to the VPS
         if: steps.deploy_cfg.outputs.enabled == 'true'
         uses: appleboy/scp-action@v1
