@@ -34,6 +34,8 @@ public class DevDemoUserSeeder implements ApplicationRunner {
     private static final List<DemoAccount> ACCOUNTS = List.of(
             new DemoAccount("adriana.esteves.00279@example.invalid", List.of(AppRole.EMPLOYEE)),
             new DemoAccount("adriana.ramos.01875@example.invalid", List.of(AppRole.MANAGER)),
+            // Direct report of Adriana Ramos, predicted "likely to miss": receives the future mode reminder.
+            new DemoAccount("diana.ferreira.02301@example.invalid", List.of(AppRole.EMPLOYEE)),
             new DemoAccount("pedro.almeida.luar.00030@example.invalid", List.of(AppRole.TRAINING, AppRole.FINANCE)));
 
     private final AppUserRepository appUserRepository;
