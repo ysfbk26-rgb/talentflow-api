@@ -200,6 +200,11 @@ public class TrainingRequestService {
             where.append(" and e.primary_business_unit_id = ?");
             args.add(filter.businessUnitId());
         }
+        if (filter.employeeId() != null) {
+            // Applied on top of the role scope above, so a session can never widen what it may see.
+            where.append(" and e.id = ?");
+            args.add(filter.employeeId());
+        }
         if (filter.search() != null && !filter.search().isBlank()) {
             String like = "%" + filter.search().strip().toLowerCase(Locale.ROOT) + "%";
             where.append(
