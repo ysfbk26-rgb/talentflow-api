@@ -124,6 +124,10 @@ jobs:
             echo "ts_mode=authkey" >> "$GITHUB_OUTPUT"
           else
             echo "ts_mode=none" >> "$GITHUB_OUTPUT"
+            if [ -n "$VPS_HOST" ]; then
+              echo "::error::VPS_HOST is set but no Tailscale secret is. The VPS only accepts SSH over Tailscale: add TS_AUTHKEY (or TS_OAUTH_CLIENT_ID and TS_OAUTH_SECRET), and set VPS_HOST to the server's 100.x Tailscale IP."
+              exit 1
+            fi
           fi
 
       - name: Connect to Tailscale (OAuth)
@@ -140,6 +144,17 @@ jobs:
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
 
+      - name: Copy the production compose file to the VPS
+        if: steps.deploy_cfg.outputs.enabled == 'true'
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          source: docker-compose.prod.yml
+          target: ${{ secrets.VPS_APP_DIR || '/opt/talentflow' }}
+
       - name: Deploy to VPS over SSH
         if: steps.deploy_cfg.outputs.enabled == 'true'
         uses: appleboy/ssh-action@v1
@@ -147,15 +162,25 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
           APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/talentflow' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          envs: GHCR_TOKEN,GHCR_USER,APP_DIR
+          envs: GHCR_TOKEN,GHCR_USER,APP_DIR,ANTHROPIC_API_KEY
           script: |
             set -eu
             cd "$APP_DIR"
+            # Keep the Claude API key in the server's .env (readable by the deploy user only).
+            # An empty secret leaves any key already in .env untouched.
+            touch .env
+            if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+              grep -v '^ANTHROPIC_API_KEY=' .env > .env.tmp || true
+              printf 'ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY" >> .env.tmp
+              mv .env.tmp .env
+            fi
+            chmod 600 .env
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             docker compose -f docker-compose.prod.yml pull api
             docker compose -f docker-compose.prod.yml up -d --no-deps api
@@ -166,4 +191,4 @@ jobs:
         run: |
           echo "Image pushed to GHCR."
           echo "VPS_HOST secret is not set, so SSH deployment was skipped."
-          echo "Add VPS_HOST, VPS_USER and VPS_SSH_KEY (plus Tailscale secrets if deploying over Tailscale) to enable automatic deployment."
+          echo "Add VPS_HOST (the server's 100.x Tailscale IP), VPS_USER, VPS_SSH_KEY and TS_AUTHKEY to enable automatic deployment."
