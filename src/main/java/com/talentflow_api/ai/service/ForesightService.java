@@ -101,12 +101,13 @@ public class ForesightService {
             PulseDto pulse,
             Map<String, Long> riskLevels,
             List<EmployeeRiskDto> risks,
+            List<String> brief,
             String method,
             Instant calculatedAt) {}
 
     public record ActResultDto(int notified, int alreadyNotified, int targeted, String message) {}
 
-    private record OpenObligation(
+    record OpenObligation(
             UUID id,
             UUID employeeId,
             String employeeName,
@@ -166,6 +167,7 @@ public class ForesightService {
                 pulse,
                 levels,
                 risks.stream().limit(50).toList(),
+                brief(user, scope, ref, action, pulse, levels, risks),
                 "Score 0-100 per open obligation due within " + HORIZON_DAYS
                         + " days: 45% deadline pressure, 30% work still to do, 25% days since the last learning"
                         + " activity. The employee keeps their highest score.",
@@ -228,13 +230,23 @@ public class ForesightService {
     // ---------------------------------------------------------------- scoring
 
     List<EmployeeRiskDto> risks(CurrentUser user, EmployeeScope scope, LocalDate ref) {
+        UUID exclude = user.role() == AppRole.MANAGER && scope instanceof EmployeeScope.Team team ? team.managerId() : null;
+        List<OpenObligation> open = openObligations(scope, exclude);
+        if (open.isEmpty()) {
+            return List.of();
+        }
+        return score(open, lastActivity(scope, ref), ref);
+    }
+
+    /** Open obligations in scope: not completed with a deadline, or already at risk / non-compliant. */
+    List<OpenObligation> openObligations(EmployeeScope scope, UUID excludeEmployee) {
         List<Object> args = new ArrayList<>();
         String clause = clause(scope, args);
-        if (user.role() == AppRole.MANAGER && scope instanceof EmployeeScope.Team team) {
+        if (excludeEmployee != null) {
             clause += " and e.id <> ?";
-            args.add(team.managerId());
+            args.add(excludeEmployee);
         }
-        List<OpenObligation> open = jdbc.query(
+        return jdbc.query(
                 """
                 select o.id, e.id as e_id, e.full_name, bu.canonical_name,
                        coalesce(c.title, ce.name, o.pifor_code, 'Obligation') as title,
@@ -260,10 +272,9 @@ public class ForesightService {
                         rs.getBigDecimal(8),
                         rs.getString(9)),
                 args.toArray());
-        if (open.isEmpty()) {
-            return List.of();
-        }
-        Map<UUID, LocalDate> lastActivity = lastActivity(scope, ref);
+    }
+
+    private List<EmployeeRiskDto> score(List<OpenObligation> open, Map<UUID, LocalDate> lastActivity, LocalDate ref) {
         Map<UUID, List<OpenObligation>> byEmployee = new LinkedHashMap<>();
         open.forEach(o -> byEmployee.computeIfAbsent(o.employeeId(), k -> new ArrayList<>()).add(o));
         List<EmployeeRiskDto> out = new ArrayList<>();
@@ -365,7 +376,7 @@ public class ForesightService {
         return r;
     }
 
-    private Map<UUID, LocalDate> lastActivity(EmployeeScope scope, LocalDate ref) {
+    Map<UUID, LocalDate> lastActivity(EmployeeScope scope, LocalDate ref) {
         List<Object> args = new ArrayList<>();
         String clause = clause(scope, args);
         args.add(Date.valueOf(ref));
@@ -382,6 +393,91 @@ public class ForesightService {
                 },
                 args.toArray());
         return map;
+    }
+
+    // ---------------------------------------------------------------- voice brief
+
+    /** A ~30 second spoken brief, one sentence per entry, written for the ear (no symbols, rounded numbers). */
+    private List<String> brief(
+            CurrentUser user,
+            EmployeeScope scope,
+            LocalDate ref,
+            NextBestActionDto action,
+            PulseDto pulse,
+            Map<String, Long> levels,
+            List<EmployeeRiskDto> risks) {
+        List<String> out = new ArrayList<>();
+        out.add("Here is your brief for " + ref.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + ", "
+                + ref.getDayOfMonth() + " " + ref.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + ".");
+        if (scope instanceof EmployeeScope.Nobody) {
+            out.add("Your session is not linked to an employee record yet, so I have nothing personal to report.");
+            return out;
+        }
+        long high = levels.getOrDefault("HIGH", 0L);
+        long overdue = levels.getOrDefault("OVERDUE", 0L);
+        String rate = pulse.complianceRate() == null
+                ? null
+                : pulse.complianceRate().setScale(0, RoundingMode.HALF_UP) + " percent";
+        switch (user.role()) {
+            case EMPLOYEE -> {
+                if (risks.isEmpty()) {
+                    out.add("You are on track. Nothing mandatory is due in the next " + HORIZON_DAYS + " days.");
+                    out.add("It is a good moment to pick something you enjoy from the catalogue.");
+                } else {
+                    EmployeeRiskDto me = risks.getFirst();
+                    RiskObligationDto d = me.driver();
+                    out.add(me.openObligations() == 1
+                            ? "You have one open obligation."
+                            : "You have " + me.openObligations() + " open obligations.");
+                    out.add(d.daysLeft() != null && d.daysLeft() < 0
+                            ? shortTitle(d.title()) + " is overdue. Finishing it makes you compliant again."
+                            : "The most urgent is " + shortTitle(d.title()) + ", due " + spoken(d.targetDate(), ref)
+                                    + ".");
+                }
+            }
+            case MANAGER, TRAINING, FINANCE -> {
+                String who = user.role() == AppRole.MANAGER ? "your team" : "the company";
+                if (rate != null) {
+                    out.add("Compliance for " + who + " is " + rate + ", across "
+                            + String.format(Locale.ENGLISH, "%,d", pulse.activeHeadcount()) + " active people.");
+                }
+                if (high > 0) {
+                    out.add(high + (high == 1 ? " person is" : " people are")
+                            + " likely to miss a deadline in the next " + HORIZON_DAYS + " days.");
+                } else {
+                    out.add("Nobody new looks likely to miss a deadline in the next " + HORIZON_DAYS + " days.");
+                }
+                if (overdue > 0) {
+                    out.add(String.format(Locale.ENGLISH, "%,d", overdue)
+                            + (overdue == 1 ? " person is" : " people are") + " already overdue.");
+                }
+                if (user.role() != AppRole.MANAGER && pulse.weakestBusinessUnit() != null) {
+                    out.add(pulse.weakestBusinessUnit() + " has the lowest compliance rate.");
+                }
+            }
+        }
+        if (action.actionKind().equals("NUDGE")) {
+            out.add("My suggestion: send the reminders now. Tap do it, and I will take care of it.");
+        } else if (action.actionKind().equals("NAVIGATE") && action.actionLabel() != null) {
+            out.add("My suggestion: " + action.actionLabel().toLowerCase(Locale.ENGLISH) + ". Tap do it to go there.");
+        } else {
+            out.add("Nothing needs your attention right now. Have a good day.");
+        }
+        return out;
+    }
+
+    private static String spoken(LocalDate date, LocalDate ref) {
+        long days = ChronoUnit.DAYS.between(ref, date);
+        if (days == 0) {
+            return "today";
+        }
+        if (days == 1) {
+            return "tomorrow";
+        }
+        if (days > 0 && days < 7) {
+            return "on " + date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
+        }
+        return "on " + date.getDayOfMonth() + " " + date.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
     }
 
     // ---------------------------------------------------------------- next best action
@@ -584,7 +680,7 @@ public class ForesightService {
 
     // ---------------------------------------------------------------- helpers
 
-    private static String clause(EmployeeScope scope, List<Object> args) {
+    static String clause(EmployeeScope scope, List<Object> args) {
         return switch (scope) {
             case EmployeeScope.All ignored -> "true";
             case EmployeeScope.Self self -> {
