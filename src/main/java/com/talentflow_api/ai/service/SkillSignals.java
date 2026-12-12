@@ -94,6 +94,9 @@ class SkillSignals {
     }
 
     /** Active employees, optionally only one. */
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     List<Person> people(UUID onlyEmployee) {
         String where = onlyEmployee == null ? "e.active" : "e.id = ?";
         Object[] args = onlyEmployee == null ? new Object[0] : new Object[] {onlyEmployee};
@@ -115,6 +118,9 @@ class SkillSignals {
     }
 
     /** Learning per employee (all employees when onlyEmployee is null). */
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     Map<UUID, Learning> learning(Map<UUID, Course> courses, UUID onlyEmployee, LocalDate ref) {
         Map<UUID, Learning> out = new HashMap<>();
         String filter = onlyEmployee == null ? "" : " and la.employee_id = ?";

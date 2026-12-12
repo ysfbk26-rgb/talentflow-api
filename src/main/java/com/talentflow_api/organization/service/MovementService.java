@@ -183,15 +183,25 @@ public class MovementService {
      * Overlays the after-state of movements already processed for this employee onto an in-memory entity, so a
      * re-import of the pre-movement HR register keeps the applied movements (no audit, no save).
      */
+    /** Processed movements, loaded once so an HR import can overlay every employee without re-reading the table. */
+    @Transactional(readOnly = true)
+    public List<EmployeeMovement> processedForOverlay() {
+        return sorted().stream()
+                .filter(movement -> movement.getProcessedAt() != null && movement.getEmployee() != null)
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public void overlayProcessed(Employee e) {
+        overlayProcessed(e, processedForOverlay());
+    }
+
+    public void overlayProcessed(Employee e, List<EmployeeMovement> processed) {
         if (e.getId() == null) {
             return;
         }
-        for (EmployeeMovement m : sorted()) {
-            if (m.getProcessedAt() == null
-                    || m.getEmployee() == null
-                    || !e.getId().equals(m.getEmployee().getId())) {
+        for (EmployeeMovement m : processed) {
+            if (!e.getId().equals(m.getEmployee().getId())) {
                 continue;
             }
             applyAttributes(e, parse(m.getAfterState()), new ArrayList<>());

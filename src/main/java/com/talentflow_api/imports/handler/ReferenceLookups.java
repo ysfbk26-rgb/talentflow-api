@@ -8,6 +8,7 @@ import com.talentflow_api.catalogue.repository.LearningProviderRepository;
 import com.talentflow_api.imports.parsing.InvalidRowException;
 import com.talentflow_api.imports.service.ImportContext;
 import com.talentflow_api.imports.service.ImportDiagnosticCode;
+import com.talentflow_api.organization.service.EmployeeIdentityIndex;
 import com.talentflow_api.organization.service.EmployeeIdentityResolver;
 import com.talentflow_api.organization.service.IdentityMatch;
 import java.util.HashMap;
@@ -52,23 +53,37 @@ public class ReferenceLookups {
         if (courseCode == null) {
             return Optional.empty();
         }
-        Map<String, Optional<Course>> cache = context.state("lookup.coursesByCode", HashMap::new);
-        return cache.computeIfAbsent(courseCode, courseRepository::findByCourseCode);
+        return Optional.ofNullable(courses(context).byCode.get(courseCode));
     }
 
     public Optional<Course> courseByContent(LearningProvider provider, String contentId, ImportContext context) {
-        if (contentId == null) {
+        if (contentId == null || provider == null) {
             return Optional.empty();
         }
-        Map<String, Optional<Course>> cache = context.state("lookup.coursesByContent", HashMap::new);
-        return cache.computeIfAbsent(
-                provider.getCode() + "|" + contentId,
-                key -> courseRepository.findByProviderIdAndProviderContentId(provider.getId(), contentId));
+        return Optional.ofNullable(courses(context).byContent.get(provider.getId() + "|" + contentId));
     }
 
     public IdentityMatch identity(String normalizedEmail, ImportContext context) {
-        Map<String, IdentityMatch> cache = context.state("lookup.identities", HashMap::new);
-        String key = normalizedEmail == null ? "" : normalizedEmail;
-        return cache.computeIfAbsent(key, ignored -> identityResolver.resolve(normalizedEmail));
+        return identities(context).resolve(normalizedEmail);
     }
+
+    public EmployeeIdentityIndex identities(ImportContext context) {
+        return context.state(EmployeeIdentityIndex.KEY, identityResolver::loadIndex);
+    }
+
+    private CourseIndex courses(ImportContext context) {
+        return context.state("lookup.courseIndex", () -> {
+            Map<String, Course> byCode = new HashMap<>();
+            Map<String, Course> byContent = new HashMap<>();
+            for (Course course : courseRepository.findAllWithProvider()) {
+                byCode.put(course.getCourseCode(), course);
+                if (course.getProviderContentId() != null) {
+                    byContent.put(course.getProvider().getId() + "|" + course.getProviderContentId(), course);
+                }
+            }
+            return new CourseIndex(byCode, byContent);
+        });
+    }
+
+    private record CourseIndex(Map<String, Course> byCode, Map<String, Course> byContent) {}
 }

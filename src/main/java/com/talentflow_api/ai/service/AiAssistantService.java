@@ -79,7 +79,11 @@ public class AiAssistantService {
 
     record Draft(String answer, List<Citation> citations, boolean missing) {}
 
-    private static final Pattern EMAIL = Pattern.compile("[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}");
+    private static final Pattern EMAIL =
+            Pattern.compile("(?<![a-z0-9._%+-])[a-z0-9._%+-]++@[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,}");
+
+    private static final Pattern COURSE_KEYWORD =
+            Pattern.compile("(?:course|courses|catalogue|catalog|training on|learn about)(?: about| on| for)?");
 
     private final KpiService kpis;
     private final ComplianceQueryService compliance;
@@ -710,10 +714,18 @@ public class AiAssistantService {
         return new Draft(sb.toString(), c, false);
     }
 
+    /** Drops everything up to and including the last course keyword (and its optional "about/on/for"). */
+    private static String stripCoursePrefix(String q) {
+        Matcher m = COURSE_KEYWORD.matcher(q);
+        int end = -1;
+        while (m.find()) {
+            end = m.end();
+        }
+        return end < 0 ? q : q.substring(end);
+    }
+
     private Draft courses(String q) {
-        String term = q.replaceAll(".*(course|courses|catalogue|catalog|training on|learn about)( about| on| for)?", "")
-                .replaceAll("[?!.]", "")
-                .strip();
+        String term = stripCoursePrefix(q).replaceAll("[?!.]", "").strip();
         var page = catalogue.courses(
                 new CatalogueQueryService.CourseFilter(term.isEmpty() ? null : term, null, null, true, null),
                 PageRequest.of(0, 5));

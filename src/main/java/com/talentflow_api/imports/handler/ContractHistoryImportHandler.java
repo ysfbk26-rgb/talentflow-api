@@ -16,11 +16,14 @@ import com.talentflow_api.organization.domain.EmployeeContractHistory;
 import com.talentflow_api.organization.domain.EmployeeEmailAlias;
 import com.talentflow_api.organization.repository.EmployeeContractHistoryRepository;
 import com.talentflow_api.organization.repository.EmployeeEmailAliasRepository;
+import com.talentflow_api.organization.service.EmployeeIdentityIndex;
 import com.talentflow_api.organization.service.EmployeeIdentityResolver;
 import com.talentflow_api.organization.service.IdentityMatch;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -72,12 +75,11 @@ public class ContractHistoryImportHandler implements ImportSourceHandler {
                     ImportDiagnosticCode.DUPLICATE_IN_FILE, "Same PersonReference/SourceRow earlier in file", null);
         }
         HrEmployeeRecord hr = HrEmployeeRecord.from(record);
-        IdentityMatch match = identityResolver.resolve(personReference);
+        EmployeeIdentityIndex index = index(context);
+        IdentityMatch match = index.resolve(personReference);
         Employee employee = match instanceof IdentityMatch.Matched matched ? matched.employee() : null;
 
-        EmployeeContractHistory history = historyRepository
-                .findByPersonReferenceAndSourceRow(personReference, sourceRow)
-                .orElse(null);
+        EmployeeContractHistory history = histories(context).get(personReference + "#" + sourceRow);
         boolean created = history == null;
         if (created) {
             history = new EmployeeContractHistory();
@@ -88,10 +90,11 @@ public class ContractHistoryImportHandler implements ImportSourceHandler {
         apply(history, hr, employee, c);
         if (created || c.changed()) {
             historyRepository.save(history);
+            histories(context).put(personReference + "#" + sourceRow, history);
         }
 
         List<String> aliasConflicts = new ArrayList<>();
-        boolean aliasAdded = employee != null && registerAliases(employee, hr, aliasConflicts);
+        boolean aliasAdded = employee != null && registerAliases(index, employee, hr, aliasConflicts);
         boolean changed = created || c.changed() || aliasAdded;
 
         if (employee == null) {
@@ -113,13 +116,28 @@ public class ContractHistoryImportHandler implements ImportSourceHandler {
         return outcome;
     }
 
-    private boolean registerAliases(Employee employee, HrEmployeeRecord hr, List<String> conflicts) {
+    private EmployeeIdentityIndex index(ImportContext context) {
+        return context.state(EmployeeIdentityIndex.KEY, identityResolver::loadIndex);
+    }
+
+    private Map<String, EmployeeContractHistory> histories(ImportContext context) {
+        return context.state("contract.histories", () -> {
+            Map<String, EmployeeContractHistory> byKey = new HashMap<>();
+            for (EmployeeContractHistory history : historyRepository.findAllWithEmployee()) {
+                byKey.put(history.getPersonReference() + "#" + history.getSourceRow(), history);
+            }
+            return byKey;
+        });
+    }
+
+    private boolean registerAliases(
+            EmployeeIdentityIndex index, Employee employee, HrEmployeeRecord hr, List<String> conflicts) {
         boolean added = false;
         for (String email : Stream.of(hr.emailKlx(), hr.email(), hr.clientEmail())
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList()) {
-            IdentityMatch match = identityResolver.resolve(email);
+            IdentityMatch match = index.resolve(email);
             if (match instanceof IdentityMatch.Matched matched) {
                 if (!matched.employee().equals(employee)) {
                     conflicts.add("Historical email " + email + " belongs to another employee");
@@ -134,7 +152,8 @@ public class ContractHistoryImportHandler implements ImportSourceHandler {
             alias.setEmployee(employee);
             alias.setEmail(email);
             alias.setSource(EmailAliasSource.CONTRACT_HISTORY);
-            aliasRepository.saveAndFlush(alias);
+            aliasRepository.save(alias);
+            index.bind(email, employee);
             added = true;
         }
         return added;

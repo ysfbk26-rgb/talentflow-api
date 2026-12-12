@@ -41,12 +41,13 @@ public class TrainingRequestController {
             @RequestParam(required = false) Boolean paid,
             @RequestParam(required = false) UUID businessUnitId,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) UUID employeeId,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer size) {
         Pageable p = PageRequests.of(page, size, null);
         return service.list(
                 currentUserProvider.require(),
-                new RequestFilter(state, pendingMyApproval, paid, businessUnitId, search),
+                new RequestFilter(state, pendingMyApproval, paid, businessUnitId, search, employeeId),
                 p.getPageNumber(),
                 p.getPageSize());
     }

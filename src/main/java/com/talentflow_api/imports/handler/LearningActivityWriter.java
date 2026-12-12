@@ -12,6 +12,8 @@ import com.talentflow_api.organization.domain.Employee;
 import com.talentflow_api.organization.service.IdentityMatch;
 import com.talentflow_api.requests.domain.TrainingRequest;
 import com.talentflow_api.requests.repository.TrainingRequestRepository;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 
@@ -51,14 +53,9 @@ public class LearningActivityWriter {
         Optional<Course> course = data.courseCode() != null
                 ? lookups.courseByCode(data.courseCode(), context)
                 : lookups.courseByContent(provider, data.catalogueContentId(), context);
-        TrainingRequest request = data.requestCode() == null
-                ? null
-                : requestRepository.findByRequestCode(data.requestCode()).orElse(null);
+        TrainingRequest request = request(data.requestCode(), context);
 
-        LearningActivity activity = activityRepository
-                .findByProviderIdAndActivityOriginAndSourceNaturalKey(
-                        provider.getId(), data.origin(), data.naturalKey())
-                .orElse(null);
+        LearningActivity activity = activities(provider, data, context).get(data.naturalKey());
         boolean created = activity == null;
         if (created) {
             activity = new LearningActivity();
@@ -72,6 +69,7 @@ public class LearningActivityWriter {
             activity.setImportBatch(context.batch());
             activity.setProvenance(context.provenance(rowNumber));
             activity = activityRepository.save(activity);
+            activities(provider, data, context).put(data.naturalKey(), activity);
         }
 
         return switch (identity) {
@@ -144,6 +142,31 @@ public class LearningActivityWriter {
         c.set(a::getGroupingCode, a::setGroupingCode, truncate(d.groupingCode(), 64));
         c.set(a::getSessionName, a::setSessionName, truncate(d.sessionName(), 500));
         c.set(a::getExternalSubjectId, a::setExternalSubjectId, truncate(d.externalSubjectId(), 128));
+    }
+
+    private Map<String, LearningActivity> activities(
+            LearningProvider provider, ActivityData data, ImportContext context) {
+        String key = "lookup.activities." + provider.getId() + "|" + data.origin();
+        return context.state(key, () -> {
+            Map<String, LearningActivity> byKey = new HashMap<>();
+            for (LearningActivity activity :
+                    activityRepository.findByProviderIdAndActivityOrigin(provider.getId(), data.origin())) {
+                byKey.put(activity.getSourceNaturalKey(), activity);
+            }
+            return byKey;
+        });
+    }
+
+    private TrainingRequest request(String requestCode, ImportContext context) {
+        if (requestCode == null) {
+            return null;
+        }
+        Map<String, TrainingRequest> byCode = context.state("lookup.requests", () -> {
+            Map<String, TrainingRequest> map = new HashMap<>();
+            requestRepository.findAll().forEach(request -> map.put(request.getRequestCode(), request));
+            return map;
+        });
+        return byCode.get(requestCode);
     }
 
     private static String truncate(String value, int max) {

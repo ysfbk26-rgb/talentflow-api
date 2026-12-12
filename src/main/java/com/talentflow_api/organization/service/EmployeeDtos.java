@@ -4,6 +4,7 @@ import com.talentflow_api.organization.domain.BusinessUnit;
 import com.talentflow_api.organization.domain.Employee;
 import com.talentflow_api.organization.domain.EmployeeContractHistory;
 import com.talentflow_api.organization.domain.EmployeeType;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -127,7 +128,12 @@ public final class EmployeeDtos {
             long directReportCount,
             boolean active,
             boolean invited,
-            List<ContractHistoryEntry> contractHistory) {}
+            List<ContractHistoryEntry> contractHistory,
+            List<SkillRef> skills,
+            Instant skillsReviewedAt) {}
+
+    /** A self-declared MySkills entry (proficiencyLevel: TRAINING, PRACTICAL, MASTER or EXPERT). */
+    public record SkillRef(UUID skillId, String name, UUID categoryId, String categoryName, String proficiencyLevel) {}
 
     static String primaryEmail(Employee e) {
         return e.getEmailKlx() != null ? e.getEmailKlx() : e.getEmail() != null ? e.getEmail() : e.getClientEmail();

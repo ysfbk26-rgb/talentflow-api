@@ -89,6 +89,9 @@ public class NotificationService {
             " recipient_employee_id = ? and (recipient_role is null or recipient_role = ?)";
 
     @Transactional(readOnly = true)
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public PageResponse<NotificationDto> list(CurrentUser user, boolean unreadOnly, int page, int size) {
         Optional<UUID> employee = employeeOf(user);
         if (employee.isEmpty()) {

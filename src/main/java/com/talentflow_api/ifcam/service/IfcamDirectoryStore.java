@@ -5,8 +5,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -50,6 +53,9 @@ public class IfcamDirectoryStore {
 
     public record StoredRow(UUID entryId, int insertionOrder, UUID employeeId, Map<String, String> values) {}
 
+    /** One baseline row to insert or update, in source order. */
+    public record RowWrite(int insertionOrder, Map<String, String> values) {}
+
     private final JdbcTemplate jdbc;
 
     public IfcamDirectoryStore(JdbcTemplate jdbc) {
@@ -74,6 +80,9 @@ public class IfcamDirectoryStore {
         return id;
     }
 
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public List<StoredRow> load(UUID snapshotId) {
         return jdbc.query(
                 "select id, insertion_order, employee_id, " + String.join(", ", COLUMNS)
@@ -120,6 +129,9 @@ public class IfcamDirectoryStore {
         return out;
     }
 
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public void insert(UUID snapshotId, List<Map<String, String>> rows, List<UUID> employeeIds, String actor) {
         String sql = "insert into ifcam_directory_entries (id, snapshot_id, insertion_order, employee_id, "
                 + String.join(", ", COLUMNS)
@@ -140,7 +152,146 @@ public class IfcamDirectoryStore {
         jdbc.batchUpdate(sql, batch);
     }
 
+    /**
+     * Inserts and updates a whole baseline file in batched statements. Rows already stored with the same values and
+     * insertion order are left untouched. Returns the external ids that were written.
+     */
+    @SuppressWarnings("java:S2077")
+    public Set<String> upsertAll(UUID snapshotId, List<RowWrite> rows, String actor) {
+        if (rows.isEmpty()) {
+            return Set.of();
+        }
+        Map<String, StoredRow> existing = new HashMap<>();
+        for (StoredRow stored : load(snapshotId)) {
+            existing.put(stored.values().get("ExternalId"), stored);
+        }
+        List<RowWrite> inserts = new ArrayList<>();
+        List<RowWrite> updates = new ArrayList<>();
+        Set<String> changed = new HashSet<>();
+        for (RowWrite row : rows) {
+            String externalId = row.values().get("ExternalId");
+            StoredRow prior = existing.get(externalId);
+            if (prior == null) {
+                inserts.add(row);
+                changed.add(externalId);
+            } else if (!same(prior, row)) {
+                updates.add(row);
+                changed.add(externalId);
+            }
+        }
+        if (changed.isEmpty()) {
+            return Set.of();
+        }
+        parkConflictingOrders(snapshotId, existing, inserts, updates);
+        batch(insertSql(), insertArgs(snapshotId, inserts, actor));
+        batch(updateSql(), updateArgs(snapshotId, updates, actor));
+        return changed;
+    }
+
+    private static boolean same(StoredRow prior, RowWrite row) {
+        if (prior.insertionOrder() != row.insertionOrder()) {
+            return false;
+        }
+        for (String header : IfcamFormat.HEADERS) {
+            if (!IfcamFormat.clean(prior.values().get(header))
+                    .equals(IfcamFormat.clean(row.values().get(header)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void parkConflictingOrders(
+            UUID snapshotId, Map<String, StoredRow> existing, List<RowWrite> inserts, List<RowWrite> updates) {
+        Map<Integer, String> owner = new HashMap<>();
+        existing.values()
+                .forEach(row -> owner.put(row.insertionOrder(), row.values().get("ExternalId")));
+        Set<Integer> contested = new HashSet<>();
+        Set<String> moving = new HashSet<>();
+        List<RowWrite> writes = new ArrayList<>(inserts.size() + updates.size());
+        writes.addAll(inserts);
+        writes.addAll(updates);
+        for (RowWrite row : writes) {
+            String externalId = row.values().get("ExternalId");
+            String occupant = owner.get(row.insertionOrder());
+            if (occupant != null && !occupant.equals(externalId)) {
+                contested.add(row.insertionOrder());
+            }
+            StoredRow prior = existing.get(externalId);
+            if (prior != null && prior.insertionOrder() != row.insertionOrder()) {
+                moving.add(externalId);
+            }
+        }
+        if (contested.isEmpty()) {
+            return;
+        }
+        List<Object[]> parked = new ArrayList<>();
+        int temporary = -1;
+        for (StoredRow row : existing.values()) {
+            String externalId = row.values().get("ExternalId");
+            if (moving.contains(externalId) || contested.contains(row.insertionOrder())) {
+                parked.add(new Object[] {temporary--, snapshotId, externalId});
+            }
+        }
+        batch(
+                "update ifcam_directory_entries set insertion_order = ? where snapshot_id = ? and external_id = ?",
+                parked);
+    }
+
+    private static String insertSql() {
+        return "insert into ifcam_directory_entries (id, snapshot_id, insertion_order, "
+                + String.join(", ", COLUMNS)
+                + ", created_at, updated_at, created_by, updated_by) values (gen_random_uuid(), ?, ?, "
+                + "?, ".repeat(COLUMNS.size()) + "now(), now(), ?, ?)";
+    }
+
+    private static String updateSql() {
+        StringBuilder set = new StringBuilder("insertion_order = ?");
+        COLUMNS.forEach(column -> set.append(", ").append(column).append(" = ?"));
+        return "update ifcam_directory_entries set " + set
+                + ", updated_at = now(), updated_by = ? where snapshot_id = ? and external_id = ?";
+    }
+
+    private List<Object[]> insertArgs(UUID snapshotId, List<RowWrite> rows, String actor) {
+        List<Object[]> args = new ArrayList<>(rows.size());
+        for (RowWrite row : rows) {
+            Object[] values = params(row.values());
+            Object[] all = new Object[values.length + 4];
+            all[0] = snapshotId;
+            all[1] = row.insertionOrder();
+            System.arraycopy(values, 0, all, 2, values.length);
+            all[values.length + 2] = actor;
+            all[values.length + 3] = actor;
+            args.add(all);
+        }
+        return args;
+    }
+
+    private List<Object[]> updateArgs(UUID snapshotId, List<RowWrite> rows, String actor) {
+        List<Object[]> args = new ArrayList<>(rows.size());
+        for (RowWrite row : rows) {
+            Object[] values = params(row.values());
+            Object[] all = new Object[values.length + 4];
+            all[0] = row.insertionOrder();
+            System.arraycopy(values, 0, all, 1, values.length);
+            all[values.length + 1] = actor;
+            all[values.length + 2] = snapshotId;
+            all[values.length + 3] = row.values().get("ExternalId");
+            args.add(all);
+        }
+        return args;
+    }
+
+    private void batch(String sql, List<Object[]> rows) {
+        for (int offset = 0; offset < rows.size(); offset += 500) {
+            jdbc.batchUpdate(sql, rows.subList(offset, Math.min(offset + 500, rows.size())));
+        }
+    }
+
     /** Insert or update one baseline row; returns true when the stored values changed. */
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public boolean upsert(UUID snapshotId, int insertionOrder, Map<String, String> row, String actor) {
         String externalId = row.get("ExternalId");
         List<Map<String, String>> existing = jdbc.query(

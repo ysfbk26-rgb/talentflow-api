@@ -29,6 +29,19 @@ class EmployeeIdentityResolverTest {
     }
 
     @Test
+    void loadIndexResolvesCurrentEmailsWithoutAQueryPerAddress() {
+        Employee tiago = employee("Tiago Almeida");
+        tiago.setEmailKlx("tiago.almeida.00002@example.invalid");
+        when(employees.findAll()).thenReturn(List.of(tiago));
+        when(aliases.findAllWithEmployee()).thenReturn(List.of());
+
+        IdentityMatch match = resolver.loadIndex().resolve("  Tiago.Almeida.00002@EXAMPLE.invalid ");
+
+        assertThat(match).isEqualTo(new IdentityMatch.Matched(tiago));
+        verify(employees, never()).findAllByCurrentEmail(ArgumentMatchers.anyString());
+    }
+
+    @Test
     void matchesOnTrimmedLowerCaseEmailOnly() {
         Employee tiago = employee("Tiago Almeida");
         when(employees.findAllByCurrentEmail("tiago.almeida.00002@example.invalid"))

@@ -57,7 +57,18 @@ public final class RequestDtos {
             List<DecisionDto> decisions) {}
 
     public record RequestFilter(
-            String state, Boolean pendingMyApproval, Boolean paid, UUID businessUnitId, String search) {}
+            String state,
+            Boolean pendingMyApproval,
+            Boolean paid,
+            UUID businessUnitId,
+            String search,
+            UUID employeeId) {
+
+        public RequestFilter(
+                String state, Boolean pendingMyApproval, Boolean paid, UUID businessUnitId, String search) {
+            this(state, pendingMyApproval, paid, businessUnitId, search, null);
+        }
+    }
 
     public record SubmitRequest(
             UUID employeeId,

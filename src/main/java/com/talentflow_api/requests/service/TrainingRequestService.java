@@ -182,6 +182,9 @@ public class TrainingRequestService {
     }
 
     @Transactional(readOnly = true)
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     public PageResponse<RequestDto> list(CurrentUser user, RequestFilter filter, int page, int size) {
         Actor actor = actor(user);
         List<Object> args = new ArrayList<>();
@@ -199,6 +202,11 @@ public class TrainingRequestService {
         if (filter.businessUnitId() != null) {
             where.append(" and e.primary_business_unit_id = ?");
             args.add(filter.businessUnitId());
+        }
+        if (filter.employeeId() != null) {
+            // Applied on top of the role scope above, so a session can never widen what it may see.
+            where.append(" and e.id = ?");
+            args.add(filter.employeeId());
         }
         if (filter.search() != null && !filter.search().isBlank()) {
             String like = "%" + filter.search().strip().toLowerCase(Locale.ROOT) + "%";
@@ -226,6 +234,9 @@ public class TrainingRequestService {
         return load(actor(user), id);
     }
 
+    // S2077 reviewed: every user-supplied value is bound through a '?' JDBC parameter; only compile-time constant
+    // SQL fragments (static column names, scope/filter clauses) are concatenated, never request input.
+    @SuppressWarnings("java:S2077")
     private RequestDto load(Actor actor, UUID id) {
         List<Object> args = new ArrayList<>();
         String clause = scopeClause(actor, args);

@@ -13,6 +13,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.Set;
@@ -138,4 +139,7 @@ public class Employee extends AuditableEntity {
     /** Immutable IFCAM identity; assigned once from the previous directory, a movement or a generated NEW- id. */
     @Size(max = 250) @Column(length = 250)
     private String ifcamExternalId;
+
+    /** Last time the employee confirmed their MySkills board; null until first reviewed. */
+    private Instant skillsReviewedAt;
 }

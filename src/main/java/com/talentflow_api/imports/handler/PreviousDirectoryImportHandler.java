@@ -1,6 +1,7 @@
 package com.talentflow_api.imports.handler;
 
 import com.talentflow_api.ifcam.service.IfcamDirectoryStore;
+import com.talentflow_api.ifcam.service.IfcamDirectoryStore.RowWrite;
 import com.talentflow_api.ifcam.service.IfcamFormat;
 import com.talentflow_api.imports.domain.ImportSourceType;
 import com.talentflow_api.imports.parsing.InvalidRowException;
@@ -9,6 +10,7 @@ import com.talentflow_api.imports.service.ImportContext;
 import com.talentflow_api.imports.service.ImportDiagnosticCode;
 import com.talentflow_api.imports.service.ImportSourceHandler;
 import com.talentflow_api.imports.service.RowOutcome;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,11 +22,15 @@ import org.springframework.stereotype.Component;
  * Previous IFCAM directory (generic_KLx_AC_PIFOR_*.csv): normalized into the 28-column schema (section 3.10 renames,
  * defaults, trimming, PIFOR token order) and upserted by ExternalId into one PREVIOUS_BASELINE snapshot per file
  * name, preserving source insertion order. Re-importing the same file changes nothing.
+ *
+ * <p>Rows are validated as they are read, then written in batched inserts and updates so a full directory does not
+ * round-trip the database once per line.
  */
 @Component
 public class PreviousDirectoryImportHandler implements ImportSourceHandler {
 
     private static final String SNAPSHOT = "previousDirectory.snapshot";
+    private static final String PENDING = "previousDirectory.rows";
 
     private final JdbcTemplate jdbc;
     private final IfcamDirectoryStore store;
@@ -54,13 +60,31 @@ public class PreviousDirectoryImportHandler implements ImportSourceHandler {
         if (record.get("Login") == null && record.get("Email") == null) {
             throw new InvalidRowException("Login and Email are both empty");
         }
-        UUID snapshot = context.state(SNAPSHOT, () -> snapshotFor(context.fileName()));
-        String defaultLanguage = parameter("ifcam.default-language", "2");
+        String defaultLanguage =
+                context.state("previousDirectory.language", () -> parameter("ifcam.default-language", "2"));
         Map<String, String> row = IfcamFormat.normalizePrevious(record.values(), defaultLanguage);
-        boolean changed = store.upsert(snapshot, record.rowNumber() - 1, row, "import");
-        return changed
-                ? RowOutcome.imported("baseline row " + externalId)
-                : RowOutcome.unchanged("Baseline row " + externalId);
+        context.<List<Pending>>state(PENDING, ArrayList::new)
+                .add(new Pending(record.rowNumber(), record.rowNumber() - 1, row));
+        return RowOutcome.unchanged("Baseline row " + externalId);
+    }
+
+    @Override
+    public void complete(ImportContext context) {
+        List<Pending> pending = context.state(PENDING, () -> null);
+        if (pending == null || pending.isEmpty()) {
+            return;
+        }
+        UUID snapshot = context.state(SNAPSHOT, () -> snapshotFor(context.fileName()));
+        List<RowWrite> writes = new ArrayList<>(pending.size());
+        for (Pending row : pending) {
+            writes.add(new RowWrite(row.order(), row.values()));
+        }
+        Set<String> changed = store.upsertAll(snapshot, writes, "import");
+        for (Pending row : pending) {
+            if (changed.contains(row.values().get("ExternalId"))) {
+                context.markChanged(row.rowNumber());
+            }
+        }
     }
 
     private UUID snapshotFor(String fileName) {
@@ -78,12 +102,16 @@ public class PreviousDirectoryImportHandler implements ImportSourceHandler {
     }
 
     private String parameter(String key, String fallback) {
-        List<String> v =
+        List<String> values =
                 jdbc.queryForList("select param_value from business_parameters where param_key = ?", String.class, key);
-        return v.isEmpty() || v.getFirst() == null ? fallback : v.getFirst().strip();
+        return values.isEmpty() || values.getFirst() == null
+                ? fallback
+                : values.getFirst().strip();
     }
 
-    private static String truncate(String v) {
-        return v.length() <= 128 ? v : v.substring(v.length() - 128);
+    private static String truncate(String value) {
+        return value.length() <= 128 ? value : value.substring(value.length() - 128);
     }
+
+    private record Pending(int rowNumber, int order, Map<String, String> values) {}
 }

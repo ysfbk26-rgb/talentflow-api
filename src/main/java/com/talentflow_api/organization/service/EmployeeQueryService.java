@@ -43,18 +43,21 @@ public class EmployeeQueryService {
     private final EmployeeContractHistoryRepository historyRepository;
     private final EmployeeSecondaryBusinessUnitRepository secondaryRepository;
     private final EmployeeAccessPolicy accessPolicy;
+    private final EmployeeSkillsReader skillsReader;
 
     public EmployeeQueryService(
             EmployeeRepository employeeRepository,
             BusinessUnitRepository businessUnitRepository,
             EmployeeContractHistoryRepository historyRepository,
             EmployeeSecondaryBusinessUnitRepository secondaryRepository,
-            EmployeeAccessPolicy accessPolicy) {
+            EmployeeAccessPolicy accessPolicy,
+            EmployeeSkillsReader skillsReader) {
         this.employeeRepository = employeeRepository;
         this.businessUnitRepository = businessUnitRepository;
         this.historyRepository = historyRepository;
         this.secondaryRepository = secondaryRepository;
         this.accessPolicy = accessPolicy;
+        this.skillsReader = skillsReader;
     }
 
     public Page<EmployeeSummary> search(CurrentUser user, EmployeeFilter filter, Pageable pageable) {
@@ -105,7 +108,9 @@ public class EmployeeQueryService {
                 employeeRepository.countByManagerId(id),
                 employee.isActive(),
                 employee.isInvited(),
-                history);
+                history,
+                skillsReader.skillsOf(id),
+                employee.getSkillsReviewedAt());
     }
 
     public List<BusinessUnitRef> businessUnits() {

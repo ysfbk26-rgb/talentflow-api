@@ -70,14 +70,13 @@ public class CatalogueImportHandler implements ImportSourceHandler {
             throw new InvalidRowException("An active course requires an ExternalURL");
         }
 
-        Course course = courseRepository.findByCourseCode(courseCode).orElse(null);
+        Course course = lookups.courseByCode(courseCode, context).orElse(null);
         boolean created = course == null;
         if (created) {
             course = new Course();
             course.setCourseCode(courseCode);
         }
-        courseRepository
-                .findByProviderIdAndProviderContentId(provider.getId(), contentId)
+        lookups.courseByContent(provider, contentId, context)
                 .filter(other -> !other.getCourseCode().equals(courseCode))
                 .ifPresent(other -> {
                     throw new InvalidRowException(

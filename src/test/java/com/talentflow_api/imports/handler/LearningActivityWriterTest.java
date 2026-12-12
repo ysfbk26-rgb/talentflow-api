@@ -21,10 +21,11 @@ import com.talentflow_api.imports.service.ImportContext;
 import com.talentflow_api.imports.service.ImportDiagnosticCode;
 import com.talentflow_api.imports.service.RowOutcome;
 import com.talentflow_api.organization.domain.Employee;
+import com.talentflow_api.organization.service.EmployeeIdentityIndex;
 import com.talentflow_api.organization.service.EmployeeIdentityResolver;
-import com.talentflow_api.organization.service.IdentityMatch;
 import com.talentflow_api.requests.repository.TrainingRequestRepository;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -37,6 +38,7 @@ class LearningActivityWriterTest {
     private final LearningProviderRepository providers = mock(LearningProviderRepository.class);
     private final CourseRepository courses = mock(CourseRepository.class);
     private final EmployeeIdentityResolver resolver = mock(EmployeeIdentityResolver.class);
+    private final EmployeeIdentityIndex identities = new EmployeeIdentityIndex();
     private final LearningActivityWriter writer = new LearningActivityWriter(
             activities, mock(TrainingRequestRepository.class), new ReferenceLookups(providers, courses, resolver));
     private final LearningProvider ifcam = new LearningProvider();
@@ -47,7 +49,11 @@ class LearningActivityWriterTest {
         ifcam.setId(UUID.randomUUID());
         ifcam.setCode(ProviderCode.IFCAM);
         when(providers.findByCode(ProviderCode.IFCAM)).thenReturn(Optional.of(ifcam));
-        when(courses.findByProviderIdAndProviderContentId(any(), any())).thenReturn(Optional.empty());
+        when(resolver.loadIndex()).thenReturn(identities);
+        when(activities.findByProviderIdAndActivityOrigin(any(), any())).thenAnswer(invocation -> {
+            LearningActivity saved = stored.get();
+            return saved == null ? List.of() : List.of(saved);
+        });
         when(activities.save(any())).thenAnswer(invocation -> {
             LearningActivity activity = invocation.getArgument(0);
             if (activity.getId() == null) {
@@ -56,8 +62,6 @@ class LearningActivityWriterTest {
             stored.set(activity);
             return activity;
         });
-        when(activities.findByProviderIdAndActivityOriginAndSourceNaturalKey(any(), any(), any()))
-                .thenAnswer(invocation -> Optional.ofNullable(stored.get()));
     }
 
     private static ImportContext context() {
@@ -96,9 +100,6 @@ class LearningActivityWriterTest {
 
     @Test
     void unmatchedEmailIsKeptUnresolvedAndReportedAsUnmatched() {
-        when(resolver.resolve("orphan@example.invalid"))
-                .thenReturn(new IdentityMatch.Unmatched("orphan@example.invalid"));
-
         RowOutcome outcome = writer.write(activity("orphan@example.invalid"), 2, context());
 
         assertThat(outcome.disposition()).isEqualTo(ImportDisposition.UNMATCHED);
@@ -111,7 +112,7 @@ class LearningActivityWriterTest {
     void reimportingTheSameRowCreatesNoDuplicate() {
         Employee employee = new Employee();
         employee.setId(UUID.randomUUID());
-        when(resolver.resolve("a@example.invalid")).thenReturn(new IdentityMatch.Matched(employee));
+        identities.bind("a@example.invalid", employee);
 
         RowOutcome first = writer.write(activity("a@example.invalid"), 2, context());
         RowOutcome second = writer.write(activity("a@example.invalid"), 2, context());
@@ -127,7 +128,7 @@ class LearningActivityWriterTest {
     void sameKeyTwiceInOneFileIsADuplicateInFile() {
         Employee employee = new Employee();
         employee.setId(UUID.randomUUID());
-        when(resolver.resolve("a@example.invalid")).thenReturn(new IdentityMatch.Matched(employee));
+        identities.bind("a@example.invalid", employee);
         ImportContext context = context();
 
         writer.write(activity("a@example.invalid"), 2, context);
