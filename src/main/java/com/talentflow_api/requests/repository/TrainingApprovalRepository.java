@@ -10,4 +10,6 @@ public interface TrainingApprovalRepository extends JpaRepository<TrainingApprov
     Optional<TrainingApproval> findByApprovalCode(String approvalCode);
 
     List<TrainingApproval> findByRequestIdOrderBySequenceNo(UUID requestId);
+
+    boolean existsByRequestIdAndApproverIsNotNull(UUID requestId);
 }

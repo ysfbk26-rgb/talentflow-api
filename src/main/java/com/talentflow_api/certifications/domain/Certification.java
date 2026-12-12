@@ -64,6 +64,9 @@ public class Certification extends AuditableEntity {
     @JoinColumn(name = "validated_by_user_id")
     private AppUser validatedBy;
 
+    @jakarta.validation.constraints.Size(max = 1000) @Column(length = 1000)
+    private String rejectionReason;
+
     @NotBlank @Size(max = 500) @Column(nullable = false, length = 500)
     private String evidenceReference;
 

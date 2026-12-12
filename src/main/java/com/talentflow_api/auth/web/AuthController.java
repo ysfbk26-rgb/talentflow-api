@@ -28,6 +28,6 @@ public class AuthController {
 
     @GetMapping("/me")
     CurrentUserResponse me() {
-        return CurrentUserResponse.from(currentUserProvider.require());
+        return authService.currentProfile(currentUserProvider.require());
     }
 }

@@ -21,7 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Local sessions for the functional-design demo people. Each login still selects exactly one role.
- * Disabled unless app.security.seed-demo-users is true.
+ * Disabled unless app.security.seed-demo-users is true (dev profile only; always false in prod).
+ * Idempotent: existing accounts are left untouched. Accounts are linked to their HR employee once the KLx360
+ * register is imported. The shared password comes from DEMO_PASSWORD (default only for local dev).
  */
 @Component
 @ConditionalOnProperty(prefix = "app.security", name = "seed-demo-users", havingValue = "true")
@@ -39,18 +41,21 @@ public class DevDemoUserSeeder implements ApplicationRunner {
     private final UserRoleRepository userRoleRepository;
     private final PasswordEncoder passwordEncoder;
     private final LearningHubProperties properties;
+    private final AppUserEmployeeLinker employeeLinker;
 
     public DevDemoUserSeeder(
             AppUserRepository appUserRepository,
             RoleRepository roleRepository,
             UserRoleRepository userRoleRepository,
             PasswordEncoder passwordEncoder,
-            LearningHubProperties properties) {
+            LearningHubProperties properties,
+            AppUserEmployeeLinker employeeLinker) {
         this.appUserRepository = appUserRepository;
         this.roleRepository = roleRepository;
         this.userRoleRepository = userRoleRepository;
         this.passwordEncoder = passwordEncoder;
         this.properties = properties;
+        this.employeeLinker = employeeLinker;
     }
 
     @Override
@@ -78,6 +83,7 @@ public class DevDemoUserSeeder implements ApplicationRunner {
             }
             log.info("Seeded dev demo user {}", account.email());
         }
+        employeeLinker.linkUnlinkedUsers();
     }
 
     private record DemoAccount(String email, List<AppRole> roles) {}

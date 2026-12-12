@@ -23,6 +23,10 @@ public class JwtService {
     }
 
     public String issue(UUID userId, String email, AppRole role) {
+        return issueToken(userId, email, role).value();
+    }
+
+    public IssuedToken issueToken(UUID userId, String email, AppRole role) {
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plus(properties.security().jwt().ttl());
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -33,7 +37,8 @@ public class JwtService {
                 .claim("role", role.name())
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        return new IssuedToken(
+                jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue(), expiresAt);
     }
 
     public long expiresInSeconds() {

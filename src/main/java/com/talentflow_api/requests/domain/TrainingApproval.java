@@ -59,6 +59,11 @@ public class TrainingApproval extends AuditableEntity {
     @JoinColumn(name = "approver_user_id")
     private AppUser approver;
 
+    @Size(max = 1000) @Column(name = "decision_comment", length = 1000)
+    private String comment;
+
+    private java.time.Instant decidedAt;
+
     @Size(max = 250) @Column(length = 250)
     private String provenance;
 }

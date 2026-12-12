@@ -1,6 +1,8 @@
 spring:
   application:
     name: talentflow-api
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   threads:
     virtual:
       enabled: true
@@ -23,6 +25,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 30MB
   mvc:
     problemdetails:
       enabled: true
@@ -68,7 +74,7 @@ app:
 info:
   app:
     name: KLX Learning Hub
-    phase: 1-foundation
+    phase: 2-imports-and-read-apis
 
 logging:
   level:

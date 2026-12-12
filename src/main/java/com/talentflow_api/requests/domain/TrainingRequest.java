@@ -47,6 +47,9 @@ public class TrainingRequest extends AuditableEntity {
     @JoinColumn(name = "certification_id")
     private Certification certification;
 
+    @Size(max = 250) @Column(length = 250)
+    private String title;
+
     @NotNull @Column(nullable = false)
     private LocalDate requestDate;
 

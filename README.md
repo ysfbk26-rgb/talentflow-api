@@ -79,3 +79,42 @@ Point the test profile at another database with `DB_URL`, `DB_USERNAME`, and `DB
 - Security foundation: BCrypt, stateless JWT, `@EnableMethodSecurity`, and a current-user abstraction
 
 People, catalogue rows, provider activity, and the previous IFCAM directory are loaded by a later import phase. They are not seeded here.
+
+## Step 2 — Auth, demo accounts, data imports and read APIs
+
+### Demo accounts (dev profile only)
+`app.security.seed-demo-users=true` is set only in `application-dev.yml` (false in base/test/prod). On startup the
+seeder idempotently creates the FD demo sessions, all with the password from `DEMO_PASSWORD`
+(local default `ChangeMe-dev-only`). Each login selects exactly one role:
+
+| Role | Email |
+|------|-------|
+| EMPLOYEE | adriana.esteves.00279@example.invalid |
+| MANAGER | adriana.ramos.01875@example.invalid |
+| TRAINING / FINANCE | pedro.almeida.luar.00030@example.invalid |
+
+Accounts are linked to their HR employee (by email) automatically after the KLx360 register is imported.
+
+### Endpoints
+- `POST /api/v1/auth/login` `{email,password,role}` → token, `expiresIn`, `expiresAt`, role, user profile
+- `GET /api/v1/auth/me` → id, email, selected role, assigned roles, linked employee
+- TRAINING only: `GET /api/v1/imports/source-types`, `POST /api/v1/imports/upload` (multipart `file`, `sourceType`,
+  optional `periodLabel`), `GET /api/v1/imports/batches`, `GET /api/v1/imports/batches/{id}`,
+  `GET /api/v1/imports/batches/{id}/diagnostics?severity=&disposition=&code=`
+- `GET /api/v1/employees` (`search,email,businessUnitId,status`), `GET /api/v1/employees/{id}`,
+  `GET /api/v1/business-units` — TRAINING/FINANCE see all, MANAGER self + direct reports, EMPLOYEE self
+- `GET /api/v1/catalogue/courses` (`search,provider,category,active,paid`), `GET /api/v1/catalogue/courses/{id}`,
+  `GET /api/v1/catalogue/learning-paths`
+
+### Recommended import order
+`HR_REGISTER` (KLx360 xlsx) → `CONTRACT_HISTORY` → `CATALOGUE` → `LEARNING_PATHS` → `LEARNING_PATH_ASSIGNMENTS` →
+`PLATFORM_ACCESS` → `IFCAM_ACTIVITY` → `LINKEDIN` → `PLURALSIGHT` → `SUPPLEMENTARY_ACTIVITY`.
+
+Every upload creates an `import_batches` row and one `import_rows` entry per source row (disposition + diagnostic
+code). Employees are matched by email only; re-importing the same file changes nothing (rows come back as
+`DUPLICATE_SKIPPED`). Unmatched provider rows (e.g. the 33 IFCAM orphan rows) are kept with `unresolved_email` and
+reported as `UNMATCHED_EMAIL`.
+
+### Real-dataset integration test (opt-in)
+Set `TALENTFLOW_DATASETS_DIR` to the `Participants/src` folder and run `.\mvnw.cmd test -Dtest=RealDatasetImportTest`
+(needs PostgreSQL); it imports every file twice and asserts zero duplicates.

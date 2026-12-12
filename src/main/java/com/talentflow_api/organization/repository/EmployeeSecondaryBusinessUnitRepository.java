@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface EmployeeSecondaryBusinessUnitRepository extends JpaRepository<EmployeeSecondaryBusinessUnit, UUID> {
     List<EmployeeSecondaryBusinessUnit> findByEmployeeIdOrderBySourceOrder(UUID employeeId);
+
+    void deleteByEmployeeId(UUID employeeId);
 }
