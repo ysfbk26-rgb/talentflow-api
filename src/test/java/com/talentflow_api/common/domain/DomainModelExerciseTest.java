@@ -54,8 +54,14 @@ class DomainModelExerciseTest {
     void entityIdentityUsesIdAndIgnoresUnsavedInstances() {
         Sample left = new Sample();
         Sample right = new Sample();
-        assertThat(left).isEqualTo(left).isNotEqualTo(null).isNotEqualTo("x").isNotEqualTo(right);
-        assertThat(left.hashCode()).isEqualTo(left.hashCode());
+        Object sameReference = left;
+        Object unrelated = "x";
+        assertThat(left).isEqualTo(sameReference);
+        assertThat(left).isNotEqualTo(null);
+        assertThat(left).isNotEqualTo(unrelated);
+        assertThat(left).isNotEqualTo(right);
+        int firstHash = left.hashCode();
+        assertThat(left.hashCode()).isEqualTo(firstHash);
         assertThat(left.toString()).contains("Sample");
 
         UUID id = UUID.randomUUID();

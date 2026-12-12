@@ -287,6 +287,9 @@ public class ComplianceQueryService {
         return learningPathProgress(accessPolicy.scopeFor(user), employeeId);
     }
 
+    // S2077 reviewed: user values (employee id, scope ids) are bound through '?' JDBC parameters; only constant SQL
+    // fragments from ComplianceScope.clause are concatenated.
+    @SuppressWarnings("java:S2077")
     List<LearningPathProgressDto> learningPathProgress(EmployeeScope scope, UUID employeeId) {
         LocalDate ref = parameters.referenceDate();
         List<Object> args = new ArrayList<>();
