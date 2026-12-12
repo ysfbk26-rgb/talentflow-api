@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.talentflow_api.ai.llm.DisabledGroundedLlm;
 import com.talentflow_api.auth.security.JwtCurrentUser;
 import com.talentflow_api.common.audit.AuditTrail;
 import com.talentflow_api.common.error.DomainException;
@@ -32,7 +33,14 @@ class CareerPathServiceTest {
     private final AuditTrail auditTrail = mock(AuditTrail.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final CareerPathService service = new CareerPathService(
-            signals, accessPolicy, parameters, notifications, auditTrail, jdbc, new ObjectMapper());
+            signals,
+            new CareerGoalReader(new GroundedAnswerer(new DisabledGroundedLlm("test"))),
+            accessPolicy,
+            parameters,
+            notifications,
+            auditTrail,
+            jdbc,
+            new ObjectMapper());
 
     @Test
     void staticHelpers() {
@@ -82,6 +90,9 @@ class CareerPathServiceTest {
                 user, new CareerPathService.CareerPathRequest("I want to become a tech lead", employeeId, 3));
 
         assertThat(dto.targetRoleId()).isEqualTo("tech-lead");
+        assertThat(dto.goalMatchedBy()).isEqualTo("KEYWORDS");
+        assertThat(dto.storyGrounding().engine()).isEqualTo("RULES");
+        assertThat(dto.storyGrounding().facts()).isNotEmpty();
         assertThat(dto.self()).isTrue();
         assertThat(dto.steps()).isNotEmpty();
         assertThat(dto.readinessNow()).isLessThan(dto.readinessAfter());
