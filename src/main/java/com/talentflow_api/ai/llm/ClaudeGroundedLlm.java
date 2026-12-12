@@ -84,19 +84,19 @@ public final class ClaudeGroundedLlm implements GroundedLlm {
                     reply.answer(),
                     reply.citedFactIds() == null ? List.of() : reply.citedFactIds(),
                     reply.insufficientFacts());
+        } catch (LlmUnavailableException e) {
+            throw e;
         } catch (AnthropicException e) {
-            log.warn(
-                    "Claude call failed ({}), using rule-based answer",
-                    e.getClass().getSimpleName());
+            log.warn("Claude call failed ({}), using rule-based answer", typeName(e));
             throw new LlmUnavailableException("Claude call failed", e);
         } catch (RuntimeException e) {
-            if (e instanceof LlmUnavailableException u) {
-                throw u;
-            }
-            log.warn(
-                    "Claude reply unusable ({}), using rule-based answer",
-                    e.getClass().getSimpleName());
+            log.warn("Claude reply unusable ({}), using rule-based answer", typeName(e));
             throw new LlmUnavailableException("Claude reply unusable", e);
         }
+    }
+
+    /** Simple class name of a failure for logging; never dereferences a null throwable. */
+    private static String typeName(Throwable failure) {
+        return failure == null ? "unknown" : failure.getClass().getSimpleName();
     }
 }

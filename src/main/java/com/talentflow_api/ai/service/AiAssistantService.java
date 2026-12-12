@@ -80,7 +80,7 @@ public class AiAssistantService {
     record Draft(String answer, List<Citation> citations, boolean missing) {}
 
     private static final Pattern EMAIL =
-            Pattern.compile("(?<![a-z0-9._%+-])[a-z0-9._%+-]++@[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,}");
+            Pattern.compile("(?<![a-z0-9._%+-])[a-z0-9._%+-]++@[a-z0-9-]++(?:\\.[a-z0-9-]++)++");
 
     private static final Pattern COURSE_KEYWORD =
             Pattern.compile("(?:course|courses|catalogue|catalog|training on|learn about)(?: about| on| for)?");

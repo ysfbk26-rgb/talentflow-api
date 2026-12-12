@@ -8,3 +8,7 @@ target/
 .env
 *.log
 .DS_Store
+
+# Graphify (local knowledge graph; not part of the app)
+.cursor/rules/graphify.mdc
+graphify-out/
