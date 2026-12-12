@@ -178,7 +178,10 @@ public class ForesightService {
     @Transactional
     public ActResultDto nudge(CurrentUser user) {
         if (user.role() != AppRole.MANAGER && user.role() != AppRole.TRAINING) {
-            throw new DomainException("FORESIGHT_ACTION_FORBIDDEN", HttpStatus.FORBIDDEN, "Only Managers and Training can send reminders.");
+            throw new DomainException(
+                    "FORESIGHT_ACTION_FORBIDDEN",
+                    HttpStatus.FORBIDDEN,
+                    "Only Managers and Training can send reminders.");
         }
         engine.ensureCurrent();
         LocalDate ref = parameters.referenceDate();
@@ -199,7 +202,8 @@ public class ForesightService {
                     NotificationType.REMINDER,
                     "Reminder: " + shortTitle(d.title()),
                     "Please plan time for \"" + shortTitle(d.title()) + "\": " + when + ". "
-                            + String.join(" ", r.reasons().subList(1, r.reasons().size())),
+                            + String.join(
+                                    " ", r.reasons().subList(1, r.reasons().size())),
                     "OBLIGATION",
                     d.obligationId().toString(),
                     "foresight-reminder:" + d.obligationId() + ":" + ref));
@@ -230,7 +234,8 @@ public class ForesightService {
     // ---------------------------------------------------------------- scoring
 
     List<EmployeeRiskDto> risks(CurrentUser user, EmployeeScope scope, LocalDate ref) {
-        UUID exclude = user.role() == AppRole.MANAGER && scope instanceof EmployeeScope.Team team ? team.managerId() : null;
+        UUID exclude =
+                user.role() == AppRole.MANAGER && scope instanceof EmployeeScope.Team team ? team.managerId() : null;
         List<OpenObligation> open = openObligations(scope, exclude);
         if (open.isEmpty()) {
             return List.of();
@@ -259,8 +264,7 @@ public class ForesightService {
                 where %s
                   and (o.compliance_status in ('AT_RISK', 'NON_COMPLIANT')
                        or (coalesce(o.training_status, 'NOT_STARTED') <> 'COMPLETED' and o.target_date is not null))
-                """
-                        .formatted(clause),
+                """.formatted(clause),
                 (rs, i) -> new OpenObligation(
                         rs.getObject(1, UUID.class),
                         rs.getObject(2, UUID.class),
@@ -276,7 +280,9 @@ public class ForesightService {
 
     private List<EmployeeRiskDto> score(List<OpenObligation> open, Map<UUID, LocalDate> lastActivity, LocalDate ref) {
         Map<UUID, List<OpenObligation>> byEmployee = new LinkedHashMap<>();
-        open.forEach(o -> byEmployee.computeIfAbsent(o.employeeId(), k -> new ArrayList<>()).add(o));
+        open.forEach(o -> byEmployee
+                .computeIfAbsent(o.employeeId(), k -> new ArrayList<>())
+                .add(o));
         List<EmployeeRiskDto> out = new ArrayList<>();
         for (List<OpenObligation> list : byEmployee.values()) {
             OpenObligation first = list.getFirst();
@@ -294,9 +300,8 @@ public class ForesightService {
             if (best < 0 || driver == null) {
                 continue;
             }
-            Integer daysLeft = driver.targetDate() == null
-                    ? null
-                    : (int) ChronoUnit.DAYS.between(ref, driver.targetDate());
+            Integer daysLeft =
+                    driver.targetDate() == null ? null : (int) ChronoUnit.DAYS.between(ref, driver.targetDate());
             String level = "NON_COMPLIANT".equals(driver.complianceStatus()) || (daysLeft != null && daysLeft < 0)
                     ? "OVERDUE"
                     : best >= HIGH ? "HIGH" : best >= MEDIUM ? "MEDIUM" : "LOW";
@@ -340,7 +345,9 @@ public class ForesightService {
         if (daysLeft > HORIZON_DAYS) {
             return -1;
         }
-        double progress = o.progress() == null ? 0 : Math.min(100, Math.max(0, o.progress().doubleValue()));
+        double progress = o.progress() == null
+                ? 0
+                : Math.min(100, Math.max(0, o.progress().doubleValue()));
         double pressure = 1.0 - (double) daysLeft / HORIZON_DAYS;
         double gap = (100 - progress) / 100.0;
         double idle = idleDays == null ? 1.0 : Math.min(1.0, idleDays / 60.0);
@@ -348,7 +355,8 @@ public class ForesightService {
         return (int) Math.round(Math.min(98, Math.max(0, s)));
     }
 
-    private static List<String> reasons(OpenObligation d, Integer daysLeft, Integer idle, int openCount, LocalDate ref) {
+    private static List<String> reasons(
+            OpenObligation d, Integer daysLeft, Integer idle, int openCount, LocalDate ref) {
         List<String> r = new ArrayList<>();
         String title = shortTitle(d.title());
         if (daysLeft == null) {
@@ -360,7 +368,9 @@ public class ForesightService {
         } else {
             r.add("\"" + title + "\" is due in " + daysLeft + " day" + (daysLeft == 1 ? "" : "s") + ".");
         }
-        int pct = d.progress() == null ? 0 : d.progress().setScale(0, RoundingMode.HALF_UP).intValue();
+        int pct = d.progress() == null
+                ? 0
+                : d.progress().setScale(0, RoundingMode.HALF_UP).intValue();
         r.add(pct == 0 ? "Not started yet." : "Only " + pct + "% done.");
         if (idle == null) {
             r.add("No learning activity on record.");
@@ -426,13 +436,15 @@ public class ForesightService {
                 } else {
                     EmployeeRiskDto me = risks.getFirst();
                     RiskObligationDto d = me.driver();
-                    out.add(me.openObligations() == 1
-                            ? "You have one open obligation."
-                            : "You have " + me.openObligations() + " open obligations.");
-                    out.add(d.daysLeft() != null && d.daysLeft() < 0
-                            ? shortTitle(d.title()) + " is overdue. Finishing it makes you compliant again."
-                            : "The most urgent is " + shortTitle(d.title()) + ", due " + spoken(d.targetDate(), ref)
-                                    + ".");
+                    out.add(
+                            me.openObligations() == 1
+                                    ? "You have one open obligation."
+                                    : "You have " + me.openObligations() + " open obligations.");
+                    out.add(
+                            d.daysLeft() != null && d.daysLeft() < 0
+                                    ? shortTitle(d.title()) + " is overdue. Finishing it makes you compliant again."
+                                    : "The most urgent is " + shortTitle(d.title()) + ", due "
+                                            + spoken(d.targetDate(), ref) + ".");
                 }
             }
             case MANAGER, TRAINING, FINANCE -> {
@@ -496,7 +508,8 @@ public class ForesightService {
                     "/ai-assistant",
                     0);
         }
-        List<EmployeeRiskDto> high = risks.stream().filter(r -> r.level().equals("HIGH")).toList();
+        List<EmployeeRiskDto> high =
+                risks.stream().filter(r -> r.level().equals("HIGH")).toList();
         List<EmployeeRiskDto> overdue =
                 risks.stream().filter(r -> r.level().equals("OVERDUE")).toList();
         switch (user.role()) {
@@ -556,8 +569,8 @@ public class ForesightService {
                     String people = user.role() == AppRole.MANAGER
                             ? high.size() + " of your direct report" + (high.size() == 1 ? "" : "s")
                             : high.size() + (high.size() == 1 ? " person" : " people");
-                    headline = people + " will likely miss " + topTitle + (soonest == null ? "" : " " + by(soonest, ref))
-                            + ".";
+                    headline = people + " will likely miss " + topTitle
+                            + (soonest == null ? "" : " " + by(soonest, ref)) + ".";
                 } else {
                     headline = overdue.size() + " " + (overdue.size() == 1 ? "person is" : who + " are")
                             + " already overdue, mostly on " + topTitle + ".";
@@ -565,18 +578,31 @@ public class ForesightService {
                 String detail = high.isEmpty()
                         ? "Nobody else looks likely to slip. Follow up on the overdue ones first."
                         : "None of them has started, and a reminder today still leaves time to finish."
-                                + (overdue.isEmpty() ? "" : " " + String.format(Locale.ENGLISH, "%,d", overdue.size()) + " more are already overdue.");
-                if (!high.isEmpty() && high.stream().anyMatch(r -> r.driver().progressPercent() != null
-                        && r.driver().progressPercent().signum() > 0)) {
+                                + (overdue.isEmpty()
+                                        ? ""
+                                        : " " + String.format(Locale.ENGLISH, "%,d", overdue.size())
+                                                + " more are already overdue.");
+                if (!high.isEmpty()
+                        && high.stream()
+                                .anyMatch(r -> r.driver().progressPercent() != null
+                                        && r.driver().progressPercent().signum() > 0)) {
                     detail = "Most are behind pace, and a reminder today still leaves time to finish."
-                            + (overdue.isEmpty() ? "" : " " + String.format(Locale.ENGLISH, "%,d", overdue.size()) + " more are already overdue.");
+                            + (overdue.isEmpty()
+                                    ? ""
+                                    : " " + String.format(Locale.ENGLISH, "%,d", overdue.size())
+                                            + " more are already overdue.");
                 }
                 return new NextBestActionDto(
                         headline,
                         detail,
                         high.isEmpty() ? "danger" : "warn",
                         high.isEmpty() ? "NAVIGATE" : "NUDGE",
-                        high.isEmpty() ? "Open compliance" : "Remind " + (high.size() == 1 ? "them" : high.size() == 2 ? "both" : "all " + high.size()),
+                        high.isEmpty()
+                                ? "Open compliance"
+                                : "Remind "
+                                        + (high.size() == 1
+                                                ? "them"
+                                                : high.size() == 2 ? "both" : "all " + high.size()),
                         high.isEmpty() ? "/compliance" : null,
                         "Show me who",
                         "#forecast",
@@ -586,17 +612,26 @@ public class ForesightService {
                 String rate = pulse.complianceRate() == null
                         ? "N/A"
                         : pulse.complianceRate().setScale(0, RoundingMode.HALF_UP) + "%";
-                String headline = "Compliance is " + rate + " across " + String.format(Locale.ENGLISH, "%,d", pulse.activeHeadcount()) + " active people"
-                        + (high.isEmpty() ? "." : ", and " + high.size() + " more could slip within "
-                                + HORIZON_DAYS + " days.");
+                String headline = "Compliance is " + rate + " across "
+                        + String.format(Locale.ENGLISH, "%,d", pulse.activeHeadcount()) + " active people"
+                        + (high.isEmpty()
+                                ? "."
+                                : ", and " + high.size() + " more could slip within " + HORIZON_DAYS + " days.");
                 String detail = pulse.weakestBusinessUnit() == null
                         ? "Every business unit is within range."
                         : pulse.weakestBusinessUnit() + " has the lowest rate ("
                                 + pulse.weakestBusinessUnitRate().setScale(0, RoundingMode.HALF_UP)
                                 + "%). Training owns the follow-up.";
                 return new NextBestActionDto(
-                        headline, detail, high.isEmpty() ? "neutral" : "warn", "NAVIGATE", "Open the KPI view",
-                        "/dashboard", "Show me the forecast", "#forecast", high.size());
+                        headline,
+                        detail,
+                        high.isEmpty() ? "neutral" : "warn",
+                        "NAVIGATE",
+                        "Open the KPI view",
+                        "/dashboard",
+                        "Show me the forecast",
+                        "#forecast",
+                        high.size());
             }
         }
         throw new IllegalStateException("Unhandled role " + user.role());
@@ -612,7 +647,9 @@ public class ForesightService {
         BigDecimal weakestRate = null;
         if (user.role() == AppRole.TRAINING || user.role() == AppRole.FINANCE) {
             for (BusinessUnitKpiDto bu : kpis.byBusinessUnit().rows()) {
-                if (bu.unknown() || bu.headcount() < 3 || bu.employeeComplianceRate().value() == null) {
+                if (bu.unknown()
+                        || bu.headcount() < 3
+                        || bu.employeeComplianceRate().value() == null) {
                     continue;
                 }
                 if (weakestRate == null || bu.employeeComplianceRate().value().compareTo(weakestRate) < 0) {
@@ -726,7 +763,9 @@ public class ForesightService {
     /** Bilingual catalogue titles read "French / English": keep the English half for the headline. */
     static String shortTitle(String title) {
         int slash = title.lastIndexOf(" / ");
-        return slash > 0 && slash + 3 < title.length() ? title.substring(slash + 3).strip() : title;
+        return slash > 0 && slash + 3 < title.length()
+                ? title.substring(slash + 3).strip()
+                : title;
     }
 
     private static String by(LocalDate date, LocalDate ref) {

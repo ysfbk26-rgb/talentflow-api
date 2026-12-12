@@ -64,7 +64,8 @@ public class ConstellationService {
             long catalogueCourses,
             String sentence) {}
 
-    public record FamilyDto(String id, String label, long people, double brightness, List<String> required, List<GapDto> gaps) {}
+    public record FamilyDto(
+            String id, String label, long people, double brightness, List<String> required, List<GapDto> gaps) {}
 
     public record ConstellationDto(
             String scope,
@@ -129,26 +130,42 @@ public class ConstellationService {
             }
             for (Skill s : SkillTaxonomy.SKILLS) {
                 if (l.level(s.id()) >= HAS_SKILL) {
-                    familySkill.computeIfAbsent(p.family(), k -> new HashMap<>()).merge(s.id(), 1L, Long::sum);
+                    familySkill
+                            .computeIfAbsent(p.family(), k -> new HashMap<>())
+                            .merge(s.id(), 1L, Long::sum);
                     skillLearners.merge(s.id(), 1L, Long::sum);
                 }
             }
-            stars.add(named
-                    ? new StarDto(
-                            p.id(),
-                            p.fullName(),
-                            p.jobTitle(),
-                            p.family(),
-                            round(bright),
-                            top,
-                            levels(l),
-                            l.completed,
-                            l.certifications,
-                            Math.round(l.hours * 10) / 10.0,
-                            l.lastActivity,
-                            self,
-                            true)
-                    : new StarDto(null, null, null, p.family(), round(bright), top, null, null, null, null, null, false, false));
+            stars.add(
+                    named
+                            ? new StarDto(
+                                    p.id(),
+                                    p.fullName(),
+                                    p.jobTitle(),
+                                    p.family(),
+                                    round(bright),
+                                    top,
+                                    levels(l),
+                                    l.completed,
+                                    l.certifications,
+                                    Math.round(l.hours * 10) / 10.0,
+                                    l.lastActivity,
+                                    self,
+                                    true)
+                            : new StarDto(
+                                    null,
+                                    null,
+                                    null,
+                                    p.family(),
+                                    round(bright),
+                                    top,
+                                    null,
+                                    null,
+                                    null,
+                                    null,
+                                    null,
+                                    false,
+                                    false));
         }
 
         long total = people.size();
@@ -175,12 +192,21 @@ public class ConstellationService {
                 double cov = has / (double) n;
                 if (cov < GAP_COVERAGE && n >= 5) {
                     long cat = catalogue.getOrDefault(s, 0L);
-                    fGaps.add(new GapDto(f.id(), f.label(), s, SkillTaxonomy.label(s), round(cov), has, n, cat,
+                    fGaps.add(new GapDto(
+                            f.id(),
+                            f.label(),
+                            s,
+                            SkillTaxonomy.label(s),
+                            round(cov),
+                            has,
+                            n,
+                            cat,
                             gapSentence(f, s, has, n, cat)));
                 }
             }
             gaps.addAll(fGaps);
-            families.add(new FamilyDto(f.id(), f.label(), n, round(familyBright.get(f.id())[0] / n), f.required(), fGaps));
+            families.add(
+                    new FamilyDto(f.id(), f.label(), n, round(familyBright.get(f.id())[0] / n), f.required(), fGaps));
         }
         gaps.sort(Comparator.comparingDouble((GapDto g) -> -(g.people() * (1 - g.coverage()))));
 
@@ -231,7 +257,8 @@ public class ConstellationService {
         return switch (scope) {
             case EmployeeScope.All ignored -> true;
             case EmployeeScope.Self self -> self.employeeId().equals(p.id());
-            case EmployeeScope.Team team -> team.managerId().equals(p.id()) || team.managerId().equals(p.managerId());
+            case EmployeeScope.Team team ->
+                team.managerId().equals(p.id()) || team.managerId().equals(p.managerId());
             case EmployeeScope.Nobody ignored -> false;
         };
     }
@@ -248,18 +275,25 @@ public class ConstellationService {
     private static List<String> insights(
             List<StarDto> stars, List<FamilyDto> families, List<GapDto> gaps, long learners, long total) {
         List<String> out = new ArrayList<>();
-        out.add(String.format(java.util.Locale.ROOT, "%,d stars. %,d of them have finished at least one course.", total, learners));
+        out.add(String.format(
+                java.util.Locale.ROOT, "%,d stars. %,d of them have finished at least one course.", total, learners));
         families.stream()
                 .filter(f -> f.people() >= 5)
                 .max(Comparator.comparingDouble(FamilyDto::brightness))
                 .ifPresent(f -> out.add(f.label() + " shines brightest right now."));
         if (!gaps.isEmpty()) {
-            out.add("Darkest gap: " + Character.toLowerCase(gaps.getFirst().sentence().charAt(0)) + gaps.getFirst().sentence().substring(1));
+            out.add("Darkest gap: "
+                    + Character.toLowerCase(gaps.getFirst().sentence().charAt(0))
+                    + gaps.getFirst().sentence().substring(1));
         }
-        stars.stream().filter(StarDto::self).findFirst().ifPresent(me -> out.add(me.topSkill() == null
-                ? "Your star is waiting for its first course. Chart a path to light it up."
-                : "Your star shines at " + pct(me.brightness()) + ", strongest in "
-                        + SkillTaxonomy.phrase(me.topSkill()) + "."));
+        stars.stream()
+                .filter(StarDto::self)
+                .findFirst()
+                .ifPresent(me -> out.add(
+                        me.topSkill() == null
+                                ? "Your star is waiting for its first course. Chart a path to light it up."
+                                : "Your star shines at " + pct(me.brightness()) + ", strongest in "
+                                        + SkillTaxonomy.phrase(me.topSkill()) + "."));
         return out;
     }
 

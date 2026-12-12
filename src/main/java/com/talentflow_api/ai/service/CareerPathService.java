@@ -77,7 +77,8 @@ public class CareerPathService {
 
     public record PhaseDto(String id, String name, String description, int fromWeek, int toWeek, double hours) {}
 
-    public record PeersDto(String jobTitle, long people, double averageCourses, String topSkillLabel, String sentence) {}
+    public record PeersDto(
+            String jobTitle, long people, double averageCourses, String topSkillLabel, String sentence) {}
 
     public record CareerPathDto(
             UUID employeeId,
@@ -105,7 +106,12 @@ public class CareerPathService {
             Instant calculatedAt) {}
 
     public record StartDto(
-            UUID employeeId, String employeeName, String jobTitle, String family, boolean self, List<String> suggestions) {}
+            UUID employeeId,
+            String employeeName,
+            String jobTitle,
+            String family,
+            boolean self,
+            List<String> suggestions) {}
 
     public record SendResultDto(boolean sent, String message) {}
 
@@ -155,14 +161,26 @@ public class CareerPathService {
         CareerPathDto dto = build(user, request);
         LocalDate ref = parameters.referenceDate();
         StringBuilder body = new StringBuilder();
-        body.append(dto.self() ? "Your" : "A").append(" route to ").append(dto.targetRole()).append(": ")
-                .append(dto.steps().size()).append(" steps, about ").append(hoursText(dto.totalHours()))
-                .append(" at ").append(dto.hoursPerWeek()).append(" hours a week. Start with ");
-        List<StepDto> courses = dto.steps().stream().filter(s -> s.courseId() != null).limit(3).toList();
+        body.append(dto.self() ? "Your" : "A")
+                .append(" route to ")
+                .append(dto.targetRole())
+                .append(": ")
+                .append(dto.steps().size())
+                .append(" steps, about ")
+                .append(hoursText(dto.totalHours()))
+                .append(" at ")
+                .append(dto.hoursPerWeek())
+                .append(" hours a week. Start with ");
+        List<StepDto> courses =
+                dto.steps().stream().filter(s -> s.courseId() != null).limit(3).toList();
         for (int i = 0; i < courses.size(); i++) {
             body.append(i == 0 ? "" : i == courses.size() - 1 ? " and " : ", ")
-                    .append('"').append(courses.get(i).title()).append('"')
-                    .append(" (").append(providerLabel(courses.get(i).provider())).append(')');
+                    .append('"')
+                    .append(courses.get(i).title())
+                    .append('"')
+                    .append(" (")
+                    .append(providerLabel(courses.get(i).provider()))
+                    .append(')');
         }
         body.append('.');
         boolean inserted = notifications.notify(new NewNotification(
@@ -173,8 +191,8 @@ public class CareerPathService {
                 cut(body.toString(), 3900),
                 "CAREER_PATH",
                 dto.employeeId().toString(),
-                "career-path:" + dto.employeeId() + ":" + (dto.targetRoleId() == null ? dto.targetRole() : dto.targetRoleId())
-                        + ":" + ref));
+                "career-path:" + dto.employeeId() + ":"
+                        + (dto.targetRoleId() == null ? dto.targetRole() : dto.targetRoleId()) + ":" + ref));
         auditTrail.record(new AuditRecord(
                 "CAREER_PATH_SENT",
                 "EMPLOYEE",
@@ -187,10 +205,7 @@ public class CareerPathService {
                 "Career path sent from future mode"));
         String who = dto.self() ? "your" : firstName(dto.employeeName()) + "'s";
         return new SendResultDto(
-                inserted,
-                inserted
-                        ? "Sent to " + who + " inbox."
-                        : "This route is already in " + who + " inbox.");
+                inserted, inserted ? "Sent to " + who + " inbox." : "This route is already in " + who + " inbox.");
     }
 
     // ------------------------------------------------------------------ build
@@ -198,12 +213,15 @@ public class CareerPathService {
     CareerPathDto build(CurrentUser user, CareerPathRequest request) {
         String goal = request.goal() == null ? "" : request.goal().trim();
         if (goal.length() < 3) {
-            throw new DomainException("CAREER_PATH_GOAL_REQUIRED", HttpStatus.BAD_REQUEST, "Tell me where you want to go.");
+            throw new DomainException(
+                    "CAREER_PATH_GOAL_REQUIRED", HttpStatus.BAD_REQUEST, "Tell me where you want to go.");
         }
         if (goal.length() > 300) {
             goal = goal.substring(0, 300);
         }
-        int hpw = request.hoursPerWeek() == null ? DEFAULT_HOURS_PER_WEEK : Math.max(1, Math.min(10, request.hoursPerWeek()));
+        int hpw = request.hoursPerWeek() == null
+                ? DEFAULT_HOURS_PER_WEEK
+                : Math.max(1, Math.min(10, request.hoursPerWeek()));
         LocalDate ref = parameters.referenceDate();
         EmployeeScope scope = accessPolicy.scopeFor(user);
         Person person = target(scope, request.employeeId());
@@ -227,8 +245,10 @@ public class CareerPathService {
                                 + " \"data analyst\" or a skill such as \"Docker\" or \"Power BI\".");
             }
             named.forEach(s -> blueprint.put(s, 1.0));
-            targetLabel = "stronger " + String.join(" and ",
-                    named.stream().map(s -> SkillTaxonomy.phrase(s)).toList());
+            targetLabel = "stronger "
+                    + String.join(
+                            " and ",
+                            named.stream().map(s -> SkillTaxonomy.phrase(s)).toList());
         }
 
         Map<UUID, Course> courses = signals.courses();
@@ -237,7 +257,8 @@ public class CareerPathService {
         // gaps, biggest first
         List<String> gapOrder = blueprint.keySet().stream()
                 .filter(s -> blueprint.get(s) - learning.level(s) > 0.05)
-                .sorted(Comparator.comparingDouble((String s) -> -(blueprint.get(s) - learning.level(s)) * (0.5 + blueprint.get(s))))
+                .sorted(Comparator.comparingDouble(
+                        (String s) -> -(blueprint.get(s) - learning.level(s)) * (0.5 + blueprint.get(s))))
                 .toList();
 
         // pick courses per gap
@@ -255,7 +276,8 @@ public class CareerPathService {
                     .filter(Course::active)
                     .filter(c -> c.skills().contains(skill))
                     .filter(c -> !learning.completedCourses.contains(c.id()))
-                    .sorted(Comparator.comparingDouble((Course c) -> -relevance(c, skill, role)).thenComparing(Course::title))
+                    .sorted(Comparator.comparingDouble((Course c) -> -relevance(c, skill, role))
+                            .thenComparing(Course::title))
                     .toList();
             double got = 0;
             int n = 0;
@@ -303,7 +325,8 @@ public class CareerPathService {
                         + SkillTaxonomy.phrase(p.skill())
                         + (cur == 0
                                 ? " and " + you + (self ? " have" : " has") + " no training in it yet."
-                                : " (" + Math.round(w * 100) + "% needed, " + you + (self ? " are" : " is") + " at " + cur + "%).");
+                                : " (" + Math.round(w * 100) + "% needed, " + you + (self ? " are" : " is") + " at "
+                                        + cur + "%).");
             } else {
                 why = switch (p.stage()) {
                     case "practice" -> "Puts " + SkillTaxonomy.phrase(p.skill()) + " into practice.";
@@ -345,24 +368,30 @@ public class CareerPathService {
                 false,
                 weeks,
                 weeks,
-                "Proof beats certificates: one real task in " + lead + ", agreed with " + (self ? "your" : "their") + " manager.",
+                "Proof beats certificates: one real task in " + lead + ", agreed with " + (self ? "your" : "their")
+                        + " manager.",
                 null));
 
         // readiness before and after
-        double wSum = blueprint.values().stream().mapToDouble(Double::doubleValue).sum();
+        double wSum =
+                blueprint.values().stream().mapToDouble(Double::doubleValue).sum();
         double now = 0;
         double after = 0;
         List<SkillGapDto> skillDtos = new ArrayList<>();
         for (Map.Entry<String, Double> e : blueprint.entrySet()) {
             double cur = learning.level(e.getKey());
-            double aft = Math.min(1.0, (learning.points.getOrDefault(e.getKey(), 0.0) + plannedPoints.getOrDefault(e.getKey(), 0.0))
-                    / SkillSignals.SOLID_HOURS);
+            double aft = Math.min(
+                    1.0,
+                    (learning.points.getOrDefault(e.getKey(), 0.0) + plannedPoints.getOrDefault(e.getKey(), 0.0))
+                            / SkillSignals.SOLID_HOURS);
             now += Math.min(cur, e.getValue());
             after += Math.min(aft, e.getValue());
             skillDtos.add(new SkillGapDto(
                     e.getKey(),
                     SkillTaxonomy.label(e.getKey()),
-                    SkillTaxonomy.skill(e.getKey()).map(SkillTaxonomy.Skill::hue).orElse(200),
+                    SkillTaxonomy.skill(e.getKey())
+                            .map(SkillTaxonomy.Skill::hue)
+                            .orElse(200),
                     (int) Math.round(e.getValue() * 100),
                     (int) Math.round(cur * 100),
                     (int) Math.round(aft * 100)));
@@ -403,18 +432,21 @@ public class CareerPathService {
 
         List<String> story = new ArrayList<>();
         if (role != null && person.jobTitle() != null && person.jobTitle().equalsIgnoreCase(role.jobTitle())) {
-            story.add((self ? "You are" : firstName(person.fullName()) + " is") + " already " + article(targetLabel) + " "
-                    + targetLabel + ", so this route sharpens the role instead of reaching it.");
+            story.add((self ? "You are" : firstName(person.fullName()) + " is") + " already " + article(targetLabel)
+                    + " " + targetLabel + ", so this route sharpens the role instead of reaching it.");
         } else if (person.jobTitle() != null) {
-            story.add("From " + person.jobTitle() + " to " + targetLabel + ". " + (self ? "You are" : firstName(person.fullName()) + " is")
-                    + " " + readinessNow + "% ready today and about " + readinessAfter + "% after this route.");
+            story.add("From " + person.jobTitle() + " to " + targetLabel + ". "
+                    + (self ? "You are" : firstName(person.fullName()) + " is") + " " + readinessNow
+                    + "% ready today and about " + readinessAfter + "% after this route.");
         } else {
-            story.add((self ? "You are " : firstName(person.fullName()) + " is ") + readinessNow + "% ready today and about "
-                    + readinessAfter + "% after this route.");
+            story.add((self ? "You are " : firstName(person.fullName()) + " is ") + readinessNow
+                    + "% ready today and about " + readinessAfter + "% after this route.");
         }
         if (!gapOrder.isEmpty()) {
-            story.add("The route focuses on " + joinLabels(gapOrder.stream().limit(3).toList()) + ", the skills "
-                    + (role != null ? targetLabel + "s need" : "this goal needs") + " most that " + you + " trained least.");
+            story.add("The route focuses on "
+                    + joinLabels(gapOrder.stream().limit(3).toList()) + ", the skills "
+                    + (role != null ? targetLabel + "s need" : "this goal needs") + " most that " + you
+                    + " trained least.");
         } else {
             story.add((self ? "You already cover" : firstName(person.fullName()) + " already covers")
                     + " every skill this role needs. The route keeps them fresh.");
@@ -428,7 +460,8 @@ public class CareerPathService {
             String mix = parts.size() == 1
                     ? parts.getFirst()
                     : String.join(", ", parts.subList(0, parts.size() - 1)) + " and " + parts.getLast();
-            story.add("It mixes " + mix + " courses, none of which " + you + (self ? " have" : " has") + " finished yet.");
+            story.add("It mixes " + mix + " courses, none of which " + you + (self ? " have" : " has")
+                    + " finished yet.");
         }
         if (peers != null) {
             story.add(peers.sentence());
@@ -489,12 +522,15 @@ public class CareerPathService {
         boolean allowed = switch (scope) {
             case EmployeeScope.All ignored -> true;
             case EmployeeScope.Self self -> self.employeeId().equals(p.id());
-            case EmployeeScope.Team team -> team.managerId().equals(p.id()) || team.managerId().equals(p.managerId());
+            case EmployeeScope.Team team ->
+                team.managerId().equals(p.id()) || team.managerId().equals(p.managerId());
             case EmployeeScope.Nobody ignored -> false;
         };
         if (!allowed) {
             throw new DomainException(
-                    "CAREER_PATH_FORBIDDEN", HttpStatus.FORBIDDEN, "You can only chart a path for people you look after.");
+                    "CAREER_PATH_FORBIDDEN",
+                    HttpStatus.FORBIDDEN,
+                    "You can only chart a path for people you look after.");
         }
         return p;
     }
@@ -509,22 +545,46 @@ public class CareerPathService {
 
     static List<String> suggestions(Person p) {
         return switch (p.family()) {
-            case "engineering" -> List.of("I want to become a tech lead", "I want to grow into a solution architect",
-                    "I want to work with AI every day");
-            case "data" -> List.of("I want to become a data engineer", "I want to become an AI specialist",
-                    "I want to become a tech lead");
-            case "quality" -> List.of("I want to become a QA automation engineer", "I want to move into DevOps",
-                    "I want to become a team lead");
-            case "operations" -> List.of("I want to become a DevOps engineer", "I want to become a security specialist",
-                    "I want to become a team lead");
-            case "leadership" -> List.of("I want to lead a bigger team", "I want to become a scrum master",
-                    "I want to use AI to run my projects");
-            case "business" -> List.of("I want to become a product owner", "I want to become a project manager",
-                    "I want to become a data analyst");
-            case "support" -> List.of("I want to become a data analyst", "I want to become a team lead",
-                    "I want to get better at AI");
-            default -> List.of("I want to become a team lead", "I want to become a fullstack developer",
-                    "I want to become an AI specialist");
+            case "engineering" ->
+                List.of(
+                        "I want to become a tech lead",
+                        "I want to grow into a solution architect",
+                        "I want to work with AI every day");
+            case "data" ->
+                List.of(
+                        "I want to become a data engineer",
+                        "I want to become an AI specialist",
+                        "I want to become a tech lead");
+            case "quality" ->
+                List.of(
+                        "I want to become a QA automation engineer",
+                        "I want to move into DevOps",
+                        "I want to become a team lead");
+            case "operations" ->
+                List.of(
+                        "I want to become a DevOps engineer",
+                        "I want to become a security specialist",
+                        "I want to become a team lead");
+            case "leadership" ->
+                List.of(
+                        "I want to lead a bigger team",
+                        "I want to become a scrum master",
+                        "I want to use AI to run my projects");
+            case "business" ->
+                List.of(
+                        "I want to become a product owner",
+                        "I want to become a project manager",
+                        "I want to become a data analyst");
+            case "support" ->
+                List.of(
+                        "I want to become a data analyst",
+                        "I want to become a team lead",
+                        "I want to get better at AI");
+            default ->
+                List.of(
+                        "I want to become a team lead",
+                        "I want to become a fullstack developer",
+                        "I want to become an AI specialist");
         };
     }
 
@@ -581,7 +641,9 @@ public class CareerPathService {
     }
 
     private static String titleKey(String title) {
-        return SkillTaxonomy.norm(title).replaceAll("\\(?\\b(19|20)\\d\\d\\b\\)?", "").replaceAll("[^a-z0-9]", "");
+        return SkillTaxonomy.norm(title)
+                .replaceAll("\\(?\\b(19|20)\\d\\d\\b\\)?", "")
+                .replaceAll("[^a-z0-9]", "");
     }
 
     private String url(UUID courseId) {
@@ -594,8 +656,8 @@ public class CareerPathService {
                 .filter(p -> p.jobTitle() != null && p.jobTitle().equalsIgnoreCase(role.jobTitle()))
                 .toList();
         if (all.isEmpty()) {
-            return new PeersDto(role.jobTitle(), 0, 0, null,
-                    "Nobody holds this title here yet, so you would be among the first.");
+            return new PeersDto(
+                    role.jobTitle(), 0, 0, null, "Nobody holds this title here yet, so you would be among the first.");
         }
         Map<UUID, Course> courses = signals.courses();
         Map<UUID, Learning> learning = signals.learning(courses, null, parameters.referenceDate());
@@ -614,8 +676,11 @@ public class CareerPathService {
                 .map(e -> SkillTaxonomy.phrase(e.getKey()))
                 .orElse(null);
         double avg = Math.round(completed / all.size() * 10) / 10.0;
-        String sentence = all.size() + " " + (all.size() == 1 ? "person is " + article(role.label()) + " " + role.label()
-                : "people are " + role.label() + "s") + " here today"
+        String sentence = all.size() + " "
+                + (all.size() == 1
+                        ? "person is " + article(role.label()) + " " + role.label()
+                        : "people are " + role.label() + "s")
+                + " here today"
                 + (top == null ? "." : ". Beyond mandatory training, they learned most in " + top + ".");
         return new PeersDto(role.jobTitle(), all.size(), avg, top, sentence);
     }
@@ -635,7 +700,12 @@ public class CareerPathService {
         evidence.put("source", "CAREER_PATH");
         evidence.put("goal", dto.goal());
         evidence.put("targetRole", dto.targetRole());
-        evidence.put("courseIds", dto.steps().stream().filter(s -> s.courseId() != null).map(s -> s.courseId().toString()).toList());
+        evidence.put(
+                "courseIds",
+                dto.steps().stream()
+                        .filter(s -> s.courseId() != null)
+                        .map(s -> s.courseId().toString())
+                        .toList());
         evidence.put("referenceDate", parameters.referenceDate().toString());
         jdbc.update(
                 """

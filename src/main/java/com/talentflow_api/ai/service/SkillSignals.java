@@ -70,17 +70,17 @@ class SkillSignals {
 
     Map<UUID, Course> courses() {
         Map<UUID, Course> out = new LinkedHashMap<>();
-        jdbc.query(
-                """
+        jdbc.query("""
                 select c.id, p.code, c.title, c.category, c.active, c.duration_hours
                 from courses c join learning_providers p on p.id = c.provider_id
-                """,
-                rs -> {
-                    String provider = rs.getString(2);
-                    String title = rs.getString(3);
-                    BigDecimal duration = rs.getBigDecimal(6);
-                    UUID id = rs.getObject(1, UUID.class);
-                    out.put(id, new Course(
+                """, rs -> {
+            String provider = rs.getString(2);
+            String title = rs.getString(3);
+            BigDecimal duration = rs.getBigDecimal(6);
+            UUID id = rs.getObject(1, UUID.class);
+            out.put(
+                    id,
+                    new Course(
                             id,
                             provider,
                             title,
@@ -89,7 +89,7 @@ class SkillSignals {
                             SkillTaxonomy.hours(provider, title, duration),
                             SkillTaxonomy.hoursEstimated(duration),
                             SkillTaxonomy.isNoise(title) ? List.of() : SkillTaxonomy.classify(title, provider)));
-                });
+        });
         return out;
     }
 
@@ -102,8 +102,7 @@ class SkillSignals {
                 select e.id, e.full_name, e.job_title, e.seniority, bu.canonical_name, e.manager_id
                 from employees e left join business_units bu on bu.id = e.primary_business_unit_id
                 where %s order by e.full_name
-                """
-                        .formatted(where),
+                """.formatted(where),
                 (rs, i) -> new Person(
                         rs.getObject(1, UUID.class),
                         rs.getString(2),
@@ -127,8 +126,7 @@ class SkillSignals {
                 from learning_activities la
                 where la.employee_id is not null and la.course_id is not null
                   and (la.completed or coalesce(la.progress_percent, 0) > 0)%s
-                """
-                        .formatted(filter),
+                """.formatted(filter),
                 rs -> {
                     UUID emp = rs.getObject(1, UUID.class);
                     Course c = courses.get(rs.getObject(2, UUID.class));
@@ -163,10 +161,11 @@ class SkillSignals {
                         + " and expiry_date >= ?" + (onlyEmployee == null ? "" : " and employee_id = ?")
                         + " group by employee_id",
                 rs -> {
-                    out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new Learning()).certifications =
-                            rs.getInt(2);
+                    out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new Learning()).certifications = rs.getInt(2);
                 },
-                onlyEmployee == null ? new Object[] {Date.valueOf(ref)} : new Object[] {Date.valueOf(ref), onlyEmployee});
+                onlyEmployee == null
+                        ? new Object[] {Date.valueOf(ref)}
+                        : new Object[] {Date.valueOf(ref), onlyEmployee});
         return out;
     }
 

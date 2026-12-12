@@ -33,6 +33,7 @@ public class ForesightTimelineService {
     static final double REMINDER_MISS_CUT = 0.40;
     /** Share of overdue people assumed to catch up on everything overdue within RECOVERY_DAYS after a reminder. */
     static final double REMINDER_RECOVERY = 0.30;
+
     static final int RECOVERY_DAYS = 30;
 
     public record TimelinePointDto(
