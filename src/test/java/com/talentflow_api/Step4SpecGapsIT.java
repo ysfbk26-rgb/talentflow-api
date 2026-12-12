@@ -16,6 +16,8 @@ import com.talentflow_api.catalogue.service.CatalogueAdminService;
 import com.talentflow_api.catalogue.service.CatalogueAdminService.CreateCourseRequest;
 import com.talentflow_api.catalogue.service.CatalogueAdminService.UpdateCourseRequest;
 import com.talentflow_api.catalogue.service.CatalogueDtos.CourseDto;
+import com.talentflow_api.catalogue.service.CourseImpactService;
+import com.talentflow_api.catalogue.service.CourseImpactService.CourseImpactDto;
 import com.talentflow_api.common.error.DomainException;
 import com.talentflow_api.common.security.AppRole;
 import com.talentflow_api.common.security.CurrentUser;
@@ -61,6 +63,9 @@ class Step4SpecGapsIT {
 
     @Autowired
     private CatalogueAdminService catalogue;
+
+    @Autowired
+    private CourseImpactService courseImpact;
 
     @Autowired
     private ReminderService reminders;
@@ -323,7 +328,28 @@ class Step4SpecGapsIT {
                 LocalDate.class,
                 reportId,
                 free.id());
+        // The "Retire course" dialog shows what stays in flight; the figures match the tables.
+        CourseImpactDto impact = courseImpact.impact(free.id());
+        assertThat(impact.assignedEmployees())
+                .isEqualTo(count(
+                        "select count(distinct employee_id) from training_assignments where course_id = ?", free.id()))
+                .isGreaterThanOrEqualTo(1);
+        assertThat(impact.openObligations())
+                .isEqualTo(count(
+                        "select count(*) from obligations where course_id = ?"
+                                + " and (training_status is null or training_status <> 'COMPLETED')",
+                        free.id()));
+        assertThat(impact.pendingRequests())
+                .isEqualTo(count(
+                        "select count(*) from training_requests where course_id = ? and state = 'PENDING'", free.id()));
+        assertThat(impact.learningPaths())
+                .isEqualTo(count(
+                        "select count(distinct learning_path_id) from learning_path_modules where course_id = ?",
+                        free.id()));
         assertThat(catalogue.setActive(training, free.id(), false).active()).isFalse();
+        assertThat(courseImpact.impact(free.id()))
+                .as("deactivation keeps everything the dialog promised to keep")
+                .isEqualTo(impact);
         UUID third = jdbc.queryForObject(
                 "select id from employees where active and id not in (?, ?) order by full_name limit 1",
                 UUID.class,
