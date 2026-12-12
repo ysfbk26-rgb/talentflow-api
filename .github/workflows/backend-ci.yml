@@ -1,10 +1,10 @@
-name: Backend CI
+name: Backend CI/CD
 
 on:
   push:
-    branches: [main, master, develop]
+    branches: [main, master, dev, develop]
   pull_request:
-    branches: [main, master, develop]
+    branches: [main, master, dev, develop]
   workflow_dispatch:
 
 permissions:
@@ -12,10 +12,10 @@ permissions:
 
 concurrency:
   group: backend-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
-  build:
+  ci:
     name: Format check and tests
     runs-on: ubuntu-latest
 
@@ -66,3 +66,104 @@ jobs:
           name: surefire-reports
           path: target/surefire-reports/
           if-no-files-found: ignore
+
+  build-and-deploy:
+    name: Build image, push to GHCR, deploy to VPS
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/talentflow-api" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.image.outputs.name }}:latest
+            ${{ steps.image.outputs.name }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Check deployment secrets
+        id: deploy_cfg
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          if [ -n "$VPS_HOST" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -n "$TS_OAUTH_SECRET" ]; then
+            echo "ts_mode=oauth" >> "$GITHUB_OUTPUT"
+          elif [ -n "$TS_AUTHKEY" ]; then
+            echo "ts_mode=authkey" >> "$GITHUB_OUTPUT"
+          else
+            echo "ts_mode=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Connect to Tailscale (OAuth)
+        if: steps.deploy_cfg.outputs.enabled == 'true' && steps.deploy_cfg.outputs.ts_mode == 'oauth'
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Connect to Tailscale (Auth key)
+        if: steps.deploy_cfg.outputs.enabled == 'true' && steps.deploy_cfg.outputs.ts_mode == 'authkey'
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+
+      - name: Deploy to VPS over SSH
+        if: steps.deploy_cfg.outputs.enabled == 'true'
+        uses: appleboy/ssh-action@v1
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          APP_DIR: ${{ secrets.VPS_APP_DIR || '/opt/talentflow' }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: GHCR_TOKEN,GHCR_USER,APP_DIR
+          script: |
+            set -eu
+            cd "$APP_DIR"
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            docker compose -f docker-compose.prod.yml pull api
+            docker compose -f docker-compose.prod.yml up -d --no-deps api
+            docker image prune -f
+
+      - name: Deployment skipped (no VPS configured)
+        if: steps.deploy_cfg.outputs.enabled != 'true'
+        run: |
+          echo "Image pushed to GHCR."
+          echo "VPS_HOST secret is not set, so SSH deployment was skipped."
+          echo "Add VPS_HOST, VPS_USER and VPS_SSH_KEY (plus Tailscale secrets if deploying over Tailscale) to enable automatic deployment."
