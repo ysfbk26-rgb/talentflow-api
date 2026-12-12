@@ -30,7 +30,7 @@ services:
       DB_USERNAME: ${POSTGRES_USER:-klx}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 bytes) in .env}
-      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-ChangeMe-dev-only}
       # Claude for the AI assistant. Empty key -> rule-based answers only.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_PROVIDER: ${AI_PROVIDER:-claude}

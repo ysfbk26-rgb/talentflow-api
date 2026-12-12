@@ -12,7 +12,8 @@ spring:
 
 app:
   security:
-    seed-demo-users: false
+    # Hackathon demo: the same demo accounts and shared password as dev (DEMO_PASSWORD, default ChangeMe-dev-only).
+    seed-demo-users: true
 
 management:
   endpoint:

@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Local sessions for the functional-design demo people. Each login still selects exactly one role.
- * Disabled unless app.security.seed-demo-users is true (dev profile only; always false in prod).
+ * Disabled unless app.security.seed-demo-users is true (on in dev and, for the hackathon demo, in prod).
  * Idempotent: existing accounts are left untouched. Accounts are linked to their HR employee once the KLx360
  * register is imported. The shared password comes from DEMO_PASSWORD (default only for local dev).
  */
