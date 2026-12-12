@@ -12,6 +12,7 @@ import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
+import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -80,7 +81,8 @@ class ProblemResponsesTest {
         ProblemDetail param = handler.invalidParameter(new ConstraintViolationException(Set.of(violation)), request);
         assertThat(param.getDetail()).contains("failed validation");
 
-        ProblemDetail unreadable = handler.unreadable(new HttpMessageNotReadableException("broken"), request);
+        ProblemDetail unreadable = handler.unreadable(
+                new HttpMessageNotReadableException("broken", mock(HttpInputMessage.class)), request);
         assertThat(unreadable.getProperties()).containsEntry("code", "malformed-request");
 
         ProblemDetail denied = handler.denied(new AccessDeniedException("no"), request);

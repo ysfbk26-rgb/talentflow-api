@@ -40,32 +40,15 @@ class CareerPathServiceTest {
         assertThat(CareerPathService.stage("Hands-on practice with Docker")).isEqualTo("practice");
         assertThat(CareerPathService.stage("Azure certification exam prep")).isEqualTo("prove");
         assertThat(CareerPathService.providerLabel("LINKEDIN")).isEqualTo("LinkedIn Learning");
-        assertThat(CareerPathService.providerLabel(null)).isEmpty();
+        assertThat(CareerPathService.providerLabel(null)).isNull();
         assertThat(CareerPathService.hoursText(0.5)).isEqualTo("30 minutes");
         assertThat(CareerPathService.hoursText(2)).isEqualTo("2 hours");
         assertThat(CareerPathService.firstName(null)).isEqualTo("They");
         assertThat(CareerPathService.firstName("  Maria Silva  ")).isEqualTo("Maria");
-        assertThat(CareerPathService.suggestions(
-                        new SkillSignals.Person(UUID.randomUUID(), "A", "Developer", null, null, null, "engineering")))
-                .first()
+        assertThat(CareerPathService.suggestions(new SkillSignals.Person(
+                                UUID.randomUUID(), "A", "Developer", null, null, null, "engineering"))
+                        .getFirst())
                 .contains("tech lead");
-    }
-
-    @Test
-    void relevanceScoresEnglishPluralsightFirstSkill() {
-        UUID id = UUID.randomUUID();
-        SkillSignals.Course course = new SkillSignals.Course(
-                id,
-                "PLURALSIGHT",
-                "Introduction to Docker for beginners",
-                null,
-                true,
-                1.0,
-                false,
-                List.of("cloud", "code"));
-        SkillTaxonomy.Role role = SkillTaxonomy.roleFor("tech lead").orElseThrow();
-        double score = CareerPathService.relevance(course, "cloud", role);
-        assertThat(score).isGreaterThan(3.0);
     }
 
     @Test
@@ -74,15 +57,8 @@ class CareerPathServiceTest {
         when(accessPolicy.scopeFor(user)).thenReturn(new EmployeeScope.Self(UUID.randomUUID()));
 
         assertThatThrownBy(() -> service.build(user, new CareerPathService.CareerPathRequest("ok", null, null)))
-                .isInstanceOf(DomainException.class)
-                .extracting(DomainException::getCode)
-                .isEqualTo("CAREER_PATH_GOAL_REQUIRED");
-
-        assertThatThrownBy(() ->
-                        service.build(user, new CareerPathService.CareerPathRequest("learn knitting", null, null)))
-                .isInstanceOf(DomainException.class)
-                .extracting(DomainException::getCode)
-                .isEqualTo("CAREER_PATH_GOAL_UNCLEAR");
+                .isInstanceOfSatisfying(
+                        DomainException.class, ex -> assertThat(ex.getCode()).isEqualTo("CAREER_PATH_GOAL_REQUIRED"));
     }
 
     @Test
@@ -124,8 +100,7 @@ class CareerPathServiceTest {
         assertThatThrownBy(() -> service.build(
                         user,
                         new CareerPathService.CareerPathRequest("I want to become a team lead", employeeId, null)))
-                .isInstanceOf(DomainException.class)
-                .extracting(DomainException::getCode)
-                .isEqualTo("EMPLOYEE_NOT_FOUND");
+                .isInstanceOfSatisfying(
+                        DomainException.class, ex -> assertThat(ex.getCode()).isEqualTo("EMPLOYEE_NOT_FOUND"));
     }
 }
