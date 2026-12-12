@@ -68,6 +68,7 @@ Settings → Secrets and variables → Actions → New repository secret
 |---|---|---|
 | `VPS_HOST` | yes, to deploy | The VPS's **Tailscale IP** (`100.x.y.z`, from `tailscale ip -4` on the server or the Machines page of the Tailscale admin console). The public IP does not accept SSH. If unset, the deploy step is skipped and the workflow stays green. |
 | `TS_AUTHKEY` | yes, to deploy | Tailscale auth key (admin console → Settings → Keys → Generate auth key, Reusable + Ephemeral). Lets the runner join the tailnet before SSH. Alternative: `TS_OAUTH_CLIENT_ID` + `TS_OAUTH_SECRET`. |
+| `DEMO_PASSWORD` | API repo only, optional | Turns on the demo accounts and the login picker in production, with this shared password (not the dev default). The deploy writes it and `DEMO_ACCOUNTS_ENABLED=true` into the server's `.env`. Accounts already seeded keep their first password. |
 | `ANTHROPIC_API_KEY` | API repo only, optional | Claude API key. The deploy writes it into the server's `.env` (chmod 600). If unset, the key already in `.env` is kept; with no key at all the assistant uses rule-based answers. |
 | `VPS_USER` | yes, to deploy | SSH user (must be able to run `docker`, e.g. in the `docker` group) |
 | `VPS_SSH_KEY` | yes, to deploy | Private SSH key (full PEM content) whose public key is in the VPS user's `~/.ssh/authorized_keys` |

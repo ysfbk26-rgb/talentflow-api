@@ -31,6 +31,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (at least 32 bytes) in .env}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      # Hackathon demo accounts + login picker. Needs a non-default DEMO_PASSWORD.
+      DEMO_ACCOUNTS_ENABLED: ${DEMO_ACCOUNTS_ENABLED:-false}
       # Claude for the AI assistant. Empty key -> rule-based answers only.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_PROVIDER: ${AI_PROVIDER:-claude}
