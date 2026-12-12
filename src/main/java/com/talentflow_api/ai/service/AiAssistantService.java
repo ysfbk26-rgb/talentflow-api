@@ -1,5 +1,6 @@
 package com.talentflow_api.ai.service;
 
+import com.talentflow_api.ai.llm.GroundedLlm;
 import com.talentflow_api.ai.service.AiGuard.Intent;
 import com.talentflow_api.ai.service.AiGuard.Refusal;
 import com.talentflow_api.catalogue.service.CatalogueDtos.CourseDto;
@@ -48,9 +49,11 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Grounded, deterministic learning assistant. No external model: the question is screened (injection, unavailable
- * personal data), routed to an intent, authorized for the caller's selected role and answered only from the same
- * role-scoped services as the dashboards. Free-text source fields are never interpreted as instructions.
+ * Grounded learning assistant. The question is screened (injection, unavailable personal data), routed to an intent,
+ * authorized for the caller's selected role and its data gathered from the same role-scoped services as the
+ * dashboards. When a language model is configured, it writes the answer from those facts only and its citations are
+ * checked ({@link GroundedAnswerer}); otherwise, or if it fails, the rule-based answer is used. Free-text source
+ * fields are never interpreted as instructions.
  */
 @Service
 public class AiAssistantService {
@@ -71,7 +74,8 @@ public class AiAssistantService {
             LocalDate referenceDate,
             boolean missingDataNoted,
             List<Citation> citations,
-            Instant askedAt) {}
+            Instant askedAt,
+            GroundedAnswerer.Grounding grounding) {}
 
     record Draft(String answer, List<Citation> citations, boolean missing) {}
 
@@ -87,6 +91,7 @@ public class AiAssistantService {
     private final BusinessParameterService parameters;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final GroundedAnswerer grounded;
 
     public AiAssistantService(
             KpiService kpis,
@@ -98,7 +103,8 @@ public class AiAssistantService {
             EmployeeAccessPolicy accessPolicy,
             BusinessParameterService parameters,
             JdbcTemplate jdbc,
-            ObjectMapper mapper) {
+            ObjectMapper mapper,
+            GroundedAnswerer grounded) {
         this.kpis = kpis;
         this.compliance = compliance;
         this.requests = requests;
@@ -109,6 +115,7 @@ public class AiAssistantService {
         this.parameters = parameters;
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.grounded = grounded;
     }
 
     @Transactional
@@ -126,11 +133,9 @@ public class AiAssistantService {
         if (refusal.isEmpty()) {
             refusal = AiGuard.authorize(user.role(), intent);
         }
-        if (refusal.isEmpty() && intent == Intent.UNKNOWN) {
-            refusal = Optional.of(
-                    new Refusal(
-                            "UNSUPPORTED_QUESTION",
-                            "I can't find data in the KLX Learning Hub to answer that. Try asking about compliance, deadlines, recommendations, team risk, BU KPIs, requests, certifications or IFCAM changes."));
+        boolean llmOn = grounded.available();
+        if (refusal.isEmpty() && intent == Intent.UNKNOWN && !llmOn) {
+            refusal = Optional.of(UNSUPPORTED);
         }
         if (refusal.isEmpty()
                 && scope instanceof EmployeeScope.Nobody
@@ -141,22 +146,56 @@ public class AiAssistantService {
                     "Your session is not linked to a current employee record, so no personal data can be shown."));
         }
         Draft draft;
+        GroundedAnswerer.Grounding grounding = GroundedAnswerer.Grounding.rules(null);
         if (refusal.isPresent()) {
             draft = new Draft(
                     refusal.get().explanation(),
                     List.of(),
                     "DATA_UNAVAILABLE".equals(refusal.get().reason()));
-        } else {
+        } else if (!llmOn || intent == Intent.HELP) {
             draft = answer(user, scope, intent, q, ref);
+            if (!llmOn) {
+                grounding = GroundedAnswerer.Grounding.rules(grounded.model());
+            }
+        } else {
+            // Rule-based data gathering first (role-scoped), then the model writes the answer from those facts only.
+            Draft rules = intent == Intent.UNKNOWN ? null : answer(user, scope, intent, q, ref);
+            // The matched intent's data goes first; the role's other sources follow so the model can connect them.
+            List<GroundedAnswerer.Source> sources = new ArrayList<>();
+            if (rules != null) {
+                sources.add(new GroundedAnswerer.Source(intent.name(), rules.answer(), rules.citations()));
+            }
+            sources.addAll(broadSources(user, scope, q, ref, intent));
+            try {
+                GroundedAnswerer.Result r =
+                        grounded.answer(question, user.role().name(), scopeLabel, ref, sources);
+                if (r.insufficientFacts() && rules != null) {
+                    draft = rules;
+                    grounding = GroundedAnswerer.Grounding.rules("The model found the facts insufficient");
+                } else {
+                    draft = new Draft(
+                            r.answer(), r.citations(), r.insufficientFacts() || (rules != null && rules.missing()));
+                    grounding = r.grounding();
+                }
+            } catch (GroundedLlm.LlmUnavailableException e) {
+                grounding = GroundedAnswerer.Grounding.rules(e.getMessage());
+                if (rules != null) {
+                    draft = rules;
+                } else {
+                    refusal = Optional.of(UNSUPPORTED);
+                    draft = new Draft(UNSUPPORTED.explanation(), List.of(), false);
+                }
+            }
         }
         UUID id = UUID.randomUUID();
         Instant now = Instant.now();
         String citationsJson = mapper.writeValueAsString(draft.citations());
+        String groundingJson = mapper.writeValueAsString(grounding);
         jdbc.update(
                 """
                 insert into ai_interactions (id, user_id, role_code, question, answer, reference_date, scope_descriptor,
-                    missing_data_noted, refused, refusal_reason, intent, citations, created_at, updated_at, created_by, updated_by)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), ?, ?, ?, ?)
+                    missing_data_noted, refused, refusal_reason, intent, citations, grounding, created_at, updated_at, created_by, updated_by)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), ?, ?, ?, ?)
                 """,
                 id,
                 user.id(),
@@ -170,6 +209,7 @@ public class AiAssistantService {
                 refusal.map(Refusal::reason).orElse(null),
                 intent.name(),
                 citationsJson,
+                groundingJson,
                 java.sql.Timestamp.from(now),
                 java.sql.Timestamp.from(now),
                 user.email(),
@@ -185,7 +225,8 @@ public class AiAssistantService {
                 ref,
                 draft.missing(),
                 draft.citations(),
-                now);
+                now,
+                grounding);
     }
 
     @Transactional(readOnly = true)
@@ -198,7 +239,7 @@ public class AiAssistantService {
         List<AiAnswerDto> rows = jdbc.query(
                 """
                 select id, question, answer, refused, refusal_reason, intent, scope_descriptor, reference_date, missing_data_noted,
-                       citations::text, created_at
+                       citations::text, created_at, grounding::text
                 from ai_interactions where user_id = ? and role_code = ? order by created_at desc, id limit ? offset ?
                 """,
                 (rs, i) -> new AiAnswerDto(
@@ -212,7 +253,8 @@ public class AiAssistantService {
                         rs.getObject(8, LocalDate.class),
                         rs.getBoolean(9),
                         citations(rs.getString(10)),
-                        rs.getTimestamp(11).toInstant()),
+                        rs.getTimestamp(11).toInstant(),
+                        grounding(rs.getString(12))),
                 user.id(),
                 user.role().name(),
                 size,
@@ -236,6 +278,72 @@ public class AiAssistantService {
         } catch (RuntimeException e) {
             return List.of();
         }
+    }
+
+    private GroundedAnswerer.Grounding grounding(String json) {
+        if (json == null) {
+            return null;
+        }
+        try {
+            return mapper.readValue(json, GroundedAnswerer.Grounding.class);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static final Refusal UNSUPPORTED = new Refusal(
+            "UNSUPPORTED_QUESTION",
+            "I can't find data in the KLX Learning Hub to answer that. Try asking about compliance, deadlines, recommendations, team risk, BU KPIs, requests, certifications or IFCAM changes.");
+
+    /** What each role's open questions may draw on: the same intents (and permission checks) as the rule answers. */
+    private static final Map<AppRole, List<Intent>> BROAD = Map.of(
+            AppRole.EMPLOYEE,
+            List.of(
+                    Intent.MY_COMPLIANCE,
+                    Intent.MY_PENDING_MANDATORY,
+                    Intent.MY_RECOMMENDATIONS,
+                    Intent.REQUESTS_PENDING,
+                    Intent.CERTIFICATIONS),
+            AppRole.MANAGER,
+            List.of(
+                    Intent.TEAM_COMPLIANCE,
+                    Intent.TEAM_AT_RISK,
+                    Intent.TEAM_NON_COMPLIANT,
+                    Intent.OVERDUE,
+                    Intent.MY_PENDING_MANDATORY,
+                    Intent.REQUESTS_PENDING,
+                    Intent.CERTIFICATIONS),
+            AppRole.TRAINING,
+            List.of(
+                    Intent.KPI_OVERVIEW,
+                    Intent.BU_COMPLIANCE,
+                    Intent.OVERDUE,
+                    Intent.TEAM_AT_RISK,
+                    Intent.IFCAM_CHANGES,
+                    Intent.REQUESTS_PENDING,
+                    Intent.CERTIFICATIONS),
+            AppRole.FINANCE,
+            List.of(Intent.KPI_OVERVIEW, Intent.BU_COMPLIANCE, Intent.REQUESTS_PENDING));
+
+    /** Every other source the role may see, each gathered through its own permission checks. */
+    private List<GroundedAnswerer.Source> broadSources(
+            CurrentUser user, EmployeeScope scope, String q, LocalDate ref, Intent already) {
+        List<GroundedAnswerer.Source> out = new ArrayList<>();
+        for (Intent i : BROAD.getOrDefault(user.role(), List.of())) {
+            if (i == already || AiGuard.authorize(user.role(), i).isPresent()) {
+                continue;
+            }
+            if (scope instanceof EmployeeScope.Nobody) {
+                continue;
+            }
+            try {
+                Draft d = answer(user, scope, i, q, ref);
+                out.add(new GroundedAnswerer.Source(i.name(), d.answer(), d.citations()));
+            } catch (RuntimeException e) {
+                // A source that cannot be read is left out; the model then knows less, never more.
+            }
+        }
+        return out;
     }
 
     /** Refuses when the question names an employee (email or full name) outside the caller's scope. */

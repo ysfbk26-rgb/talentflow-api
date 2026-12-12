@@ -70,6 +70,11 @@ app:
       ttl: PT8H
     seed-demo-users: false
     demo-password: ${DEMO_PASSWORD:ChangeMe-dev-only}
+  ai:
+    # claude | none. With claude and no ANTHROPIC_API_KEY in the environment, the rule-based answers are used.
+    provider: ${AI_PROVIDER:claude}
+    model: ${AI_MODEL:claude-sonnet-5-5}
+    timeout: ${AI_TIMEOUT:PT20S}
 
 info:
   app:

@@ -24,6 +24,7 @@
         <palantir-java-format.version>2.103.0</palantir-java-format.version>
         <commons-csv.version>1.14.1</commons-csv.version>
         <poi.version>5.4.1</poi.version>
+        <anthropic-java.version>3.21.0</anthropic-java.version>
     </properties>
 
     <dependencies>
@@ -77,6 +78,11 @@
             <groupId>org.apache.poi</groupId>
             <artifactId>poi-ooxml</artifactId>
             <version>${poi.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>${anthropic-java.version}</version>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
